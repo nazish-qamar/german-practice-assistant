@@ -1,0 +1,12 @@
+[project]
+name = "german-practice-assistant"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "faster-whisper>=1.2.1",
+    "librosa>=1.0.1",
+    "numpy>=2.5.5",
+    "sounddevice>=0.5.6",
+]
