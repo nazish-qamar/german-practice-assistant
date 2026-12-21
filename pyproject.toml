@@ -5,8 +5,11 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "edge-tts>=7.4.2",
     "faster-whisper>=1.2.1",
     "librosa>=1.0.1",
     "numpy>=2.5.5",
+    "openai>=3.73.0",
+    "pygame>=2.6.1",
     "sounddevice>=0.5.6",
 ]
