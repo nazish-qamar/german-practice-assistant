@@ -1,7 +1,7 @@
 """Deutsch-Übung: ein Gespräch, danach Fehlerbericht und Übungen.
 
-Run:  uv run main.py            (type /ende to finish the conversation)
-      uv run main.py --topic "Führerschein"
+Run:  uv run german-tutor            (type /ende to finish the conversation)
+      uv run german-tutor --topic "Führerschein"
 
 Flow: GLM talks with you in German -> every sentence you write is tagged in the background
 -> mistakes go into the database -> at the end you get the report, then optional exercises.
@@ -12,11 +12,7 @@ Audio mode will replace just those two.
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 
-import db
-import exercises
-import glm
-import report
-import tagger
+from german_tutor import db, exercises, glm, report, tagger
 
 MIN_WORDS_TO_TAG = 2          # one-word answers like "Ja" are not worth analysing
 END_COMMANDS = {"/ende", "/end", "q"}

@@ -4,8 +4,7 @@ The report itself is built by plain code from the database, so it cannot invent
 anything. GLM is used only for the short 'patterns' paragraph at the end, and
 the report still works if that call fails.
 """
-import db
-import glm
+from german_tutor import db, glm
 
 SUMMARY_SYSTEM = """You are a friendly German teacher. Below is a list of the learner's
 mistakes from one practice session. In at most 3 short sentences of simple English,

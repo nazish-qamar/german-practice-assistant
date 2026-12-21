@@ -1,6 +1,6 @@
 """Block 4 test: does GLM find and label German mistakes correctly?
 
-Uses the real tagger prompt from tagger.py, so what you test here is what main.py uses.
+Uses the real tagger prompt from german_tutor/tagger.py, so what you test here is what cli.py uses.
 One model tags each sentence (default: glm-5.3-flash).
 Optional: set ZAI_MODEL_B to get a second opinion from a stronger model, shown side by side.
 
@@ -17,8 +17,8 @@ import time
 
 from openai import OpenAI
 
-import glm
-from tagger import SYSTEM_PROMPT, check_entries
+from german_tutor import glm
+from german_tutor.tagger import SYSTEM_PROMPT, check_entries
 
 MODEL = os.environ.get("ZAI_MODEL", "glm-5.3-flash")
 MODEL_B = os.environ.get("ZAI_MODEL_B", "")  # empty = no second opinion

@@ -8,8 +8,7 @@ German often has several valid answers. Each graded answer updates the streak (s
 """
 import os
 
-import db
-import glm
+from german_tutor import db, glm
 
 LEVEL = os.environ.get("GERMAN_LEVEL", "B2")   # CEFR level: A1, A2, B1, B2, C1
 EXERCISES_PER_CATEGORY = 3

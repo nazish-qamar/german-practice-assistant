@@ -1,9 +1,9 @@
 """The error tagger: finds the mistakes in one learner sentence.
 
-This is the single copy of the tagger prompt. main.py uses it for real sessions and
+This is the single copy of the tagger prompt. cli.py uses it for real sessions and
 tagger_test.py uses it for experiments, so the two can never drift apart.
 """
-import glm
+from german_tutor import glm
 
 # Fixed category list. The model must pick from these, so labels stay consistent.
 CATEGORIES = [
