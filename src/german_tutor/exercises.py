@@ -5,8 +5,8 @@ same rule as one of your logged mistakes ("based_on"), at your level. Every exer
 double-checked: GLM solves it WITHOUT seeing the reference answer, and the exercise is
 dropped if the two answers disagree or if GLM names a second valid answer. You type answers.
 An exact match with the reference is correct without asking a model; otherwise GLM judges,
-because the learner may still find another valid answer. Each graded answer updates the
-streak (see db.py).
+because the learner may still find another valid answer. A round with only correct
+answers in a category adds 1 to its streak, a wrong answer resets it to 0 (see db.py).
 
 Before the self-check, plain code drops candidates that break the exercise rules (see _fault):
 a fill_in needs exactly one blank, no brackets in the prompt, a short answer that is not in
@@ -38,7 +38,7 @@ BLANK = re.compile(r"_{3,}")                    # a blank is three or more under
 VERB_HINT = re.compile(r"Verb: (sich )?[a-zäöüß]+n\b", re.IGNORECASE)  # "Verb: sprechen": infinitives end in -n
 
 # Why a candidate was not used. Each one is counted once, in the group of its first fault.
-DROP_REASONS = ["zu kurz", "ungültig", "Selbsttest abweichend", "mehrdeutig",
+DROP_REASONS = ["zu kurz", "ungültig", "Selbsttest abweichend", "Satz fehlerhaft", "mehrdeutig",
                 "Selbsttest fehlgeschlagen", "nicht geprüft"]
 
 WHOLE_SENTENCE_NOTE = "Schreibe den ganzen Satz neu."
@@ -77,6 +77,20 @@ CATEGORY_FOCUS = {
 }
 
 # German word order is often free, so these exercises need patterns with only one valid order.
+# One example (wrong sentence, right sentence) per allowed pattern. They must pass _fault at B2.
+WORD_ORDER_EXAMPLES = [
+    ("Ich komme heute später, weil ich muss noch schnell einkaufen.",
+     "Ich komme heute später, weil ich noch schnell einkaufen muss."),
+    ("Nach der Arbeit ich gehe oft noch kurz ins Fitnessstudio.",
+     "Nach der Arbeit gehe ich oft noch kurz ins Fitnessstudio."),
+    ("Meine Schwester hat letzte Woche in Köln gekauft ein neues Fahrrad.",
+     "Meine Schwester hat letzte Woche in Köln ein neues Fahrrad gekauft."),
+    ("Es regnet seit heute Morgen, deshalb wir bleiben lieber zu Hause.",
+     "Es regnet seit heute Morgen, deshalb bleiben wir lieber zu Hause."),
+]
+_EXAMPLE_LINES = "\n".join(f'  {n}. "prompt": "{wrong}"\n     "answer": "{right}"'
+                           for n, (wrong, right) in enumerate(WORD_ORDER_EXAMPLES, 1))
+
 # The verb may jump over 4 words, because _change_fault allows a changed stretch of 5 words.
 WORD_ORDER_RULES = f"""
 Rules for wortstellung (they win over the learner's own mistakes and over "mix them"):
@@ -92,6 +106,10 @@ Rules for wortstellung (they win over the learner's own mistakes and over "mix t
 - Forbidden: exercises about the free position of adverbs, time words and objects in the middle
   of the sentence. Several orders are correct there.
 - Misplace only the verb, participle or infinitive, at most {MAX_CHANGED_WORDS_WORD_ORDER - 1} words away from its correct position.
+- The "prompt" field must contain the word order mistake, and the "answer" field the corrected
+  sentence. "prompt" and "answer" must differ: an exercise with the same sentence in both is useless.
+- One example per pattern. Do not copy them, write new sentences:
+{_EXAMPLE_LINES}
 """
 
 GENERATE_SYSTEM = f"""You write German exercises for one learner at level {LEVEL}.
@@ -150,6 +168,11 @@ For fill_in, answer with only the missing word(s). If there is a hint, your answ
 For correct_the_sentence, answer with only the full corrected sentence. Fix it with the
 smallest possible change and keep the first element of the sentence where it is.
 
+Then write the complete sentence with your answer in "filled_sentence", and check every word of it.
+"filled_sentence_correct" is false if that sentence is not correct German, even if your answer is
+the best one for the blank. Example: "Bevor der Mechaniker das Auto zurückgibt, muss er alle Reifen
+noch einmal gründlich zu kontrollieren." is false, because a modal verb takes no "zu".
+
 Then check whether the exercise has a second valid answer, and put it in "other_valid_answer":
 - For fill_in: another word that fits the blank just as well, and also the hint if there is one.
 - For correct_the_sentence: another way to fix the same mistake, with every other word unchanged.
@@ -159,7 +182,8 @@ Then check whether the exercise has a second valid answer, and put it in "other_
 - Never name a rewording, a synonym in another place, a typo or a spelling variant.
 - If there is only one valid answer, use null.
 
-Reply with JSON only: {"answer": "...", "other_valid_answer": "..." or null}"""
+Reply with JSON only: {"answer": "...", "filled_sentence": "...", "filled_sentence_correct": true or false,
+"other_valid_answer": "..." or null}"""
 
 JUDGE_SYSTEM = """You grade one answer to a German exercise that practises one grammar category.
 Mark the answer correct if the learner applied that rule correctly. The reference answer is one
@@ -269,8 +293,8 @@ def _other_answer(result: dict, answer: str) -> bool:
 
 def _self_check(ex: dict) -> tuple[str, str] | None:
     """GLM solves the exercise without seeing the reference. Returns why the exercise is
-    unreliable, as (group, detail): the solver disagrees, names a second valid answer, or the
-    check itself failed. Returns None if the exercise is fine."""
+    unreliable, as (group, detail): the solver disagrees, finds the sentence wrong, names a
+    second valid answer, or the check itself failed. Returns None if the exercise is fine."""
     # The infinitive is part of the exercise, so the solver gets it. Other hints stay hidden.
     hint = f"Hint: {ex['hint']}\n" if ex["type"] == "fill_in" and VERB_HINT.match(ex["hint"].strip()) else ""
     try:
@@ -279,6 +303,10 @@ def _self_check(ex: dict) -> tuple[str, str] | None:
         return "Selbsttest fehlgeschlagen", str(e)
     if norm(str(result.get("answer", ""))) != norm(ex["answer"]):
         return "Selbsttest abweichend", f"Solver: {result.get('answer', '')}"
+    # The solver judges the sentence with its own answer. That is the reference sentence, because
+    # the two answers are the same here. A missing field counts as correct.
+    if result.get("filled_sentence_correct") in (False, "false"):
+        return "Satz fehlerhaft", str(result.get("filled_sentence", ""))
     if _other_answer(result, ex["answer"]):
         return "mehrdeutig", f"auch: {result['other_valid_answer']}"
     return None
@@ -409,6 +437,7 @@ def run_exercises(conn, input_fn=input, print_fn=print) -> None:
             continue
         used += [ex["prompt"] for ex in exercises]
         print_fn(f"\n=== {category} ===")
+        graded = wrong = 0
         for i, ex in enumerate(exercises, 1):
             print_fn(f"\n{i}. [{ex['type']}] {ex['prompt']}")
             print_fn(f"   {WHOLE_SENTENCE_NOTE if ex['type'] == 'correct_the_sentence' else MISSING_WORD_NOTE}")
@@ -426,7 +455,7 @@ def run_exercises(conn, input_fn=input, print_fn=print) -> None:
             except Exception as e:  # do not count an answer we could not grade
                 print_fn(f"   Could not grade this one: {e}")
                 continue
-            status = db.record_exercise_result(conn, category, ok)
+            graded += 1
             asked += 1
             right += ok
             if ok:
@@ -434,10 +463,13 @@ def run_exercises(conn, input_fn=input, print_fn=print) -> None:
                 if norm(answer) != norm(ex["answer"]):    # accepted, but not the reference
                     print_fn(f"   Referenz: {ex['answer']}")
             else:
+                wrong += 1
+                db.record_exercise_result(conn, category, False)   # streak back to 0 at once
                 print_fn(f"   Not quite. {feedback}".rstrip())
                 print_fn(f"   Answer: {ex['answer']}")
-            if status == "resolved" and ok:
-                print_fn(f"   *** {category} is resolved and leaves your checklist. ***")
+        # At most one streak point per category and round, so resolving takes several sessions.
+        if graded and not wrong and db.record_exercise_result(conn, category, True) == "resolved":
+            print_fn(f"\n*** {category} is resolved and leaves your checklist. ***")
 
     print_fn(f"\nResult: {right} of {asked} correct.")
     print_fn("Open problems now:")

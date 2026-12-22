@@ -151,5 +151,6 @@ def test_full_round_at_b2(setup, fake_glm):
     assert all(e["prompt"] in text for e in good)
     assert not any(e["prompt"] in text for e in bad)
     assert "Result: 3 of 3 correct." in text
-    assert conn.execute("SELECT status FROM checklist WHERE category = 'wortwahl'").fetchone()[0] == "resolved"
+    row = conn.execute("SELECT status, streak FROM checklist WHERE category = 'wortwahl'").fetchone()
+    assert tuple(row) == ("active", 1)                                        # one point per round
     assert "Number of exercises: 7" in generation_prompt(fake_glm)

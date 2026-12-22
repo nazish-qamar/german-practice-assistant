@@ -2,7 +2,8 @@
 
 Rules (all in this file, easy to change):
 - A logged mistake puts its category on the checklist as 'active' and resets its streak.
-- A correct exercise answer adds 1 to the streak. A wrong one resets it to 0.
+- An exercise round adds 1 to the streak if all answers in the category were correct
+  (exercises.run_exercises reports that once per round). A wrong answer resets it to 0.
 - When the streak reaches STREAK_TO_RESOLVE, the category becomes 'resolved'
   (it leaves the checklist, but the history stays).
 - A new mistake in a resolved category makes it 'active' again.

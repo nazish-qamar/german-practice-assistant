@@ -46,5 +46,5 @@ def test_full_session(fake_glm, monkeypatch):
 
     answers = iter(["j"] + ["dem"] * 6)          # yes to exercises, then 3 answers for each of 2 categories
     cli.after_session(conn, session_id, ask=lambda prompt: next(answers))
-    status = {r["category"]: r["status"] for r in conn.execute("SELECT category, status FROM checklist")}
-    assert status == {"artikel_genus": "resolved", "präposition": "resolved"}
+    streak = {r["category"]: (r["status"], r["streak"]) for r in conn.execute("SELECT * FROM checklist")}
+    assert streak == {"artikel_genus": ("active", 1), "präposition": ("active", 1)}   # one point per round

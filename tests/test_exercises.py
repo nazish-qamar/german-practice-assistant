@@ -78,8 +78,8 @@ def test_report_generation_and_round(glm_for_exercises):
 
     status = {r["category"]: (r["status"], r["streak"])
               for r in conn.execute("SELECT category, status, streak FROM checklist")}
-    assert status["dativ_akkusativ"][0] == "resolved"        # 3 correct in a row
-    assert status["präposition"] == ("active", 1)            # right, wrong (reset), right
+    assert status["dativ_akkusativ"] == ("active", 1)        # 3 correct: one point per round
+    assert status["präposition"] == ("active", 0)            # right, wrong (reset), right: no point
     assert len(judge_calls(glm_for_exercises)) == 1          # only the wrong answer needed the model
 
 
@@ -102,7 +102,7 @@ def test_typo_does_not_reset_streak(glm_for_exercises):
     db.log_mistake(conn, db.start_session(conn), "dativ_akkusativ", "a", "b")
     typo_answers = iter(["dem", "dem", "demm"])
     exercises.run_exercises(conn, input_fn=lambda prompt: next(typo_answers))
-    assert conn.execute("SELECT status FROM checklist").fetchone()[0] == "resolved"
+    assert tuple(conn.execute("SELECT status, streak FROM checklist").fetchone()) == ("active", 1)
 
 
 def test_quit_and_empty_answers(glm_for_exercises):

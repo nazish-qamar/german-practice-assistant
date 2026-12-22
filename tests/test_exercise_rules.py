@@ -183,6 +183,19 @@ def test_same_answer_in_other_case_or_punctuation_is_kept(kept_if_solver_adds, e
     assert kept_if_solver_adds(ex, {"other_valid_answer": other})
 
 
+# ---- Ungrammatical exercises: the solver checks the complete sentence ----
+
+@pytest.mark.parametrize("ex", [BUS, BOSS])
+@pytest.mark.parametrize("value", [False, "false"])
+def test_exercise_with_a_wrong_sentence_is_dropped(kept_if_solver_adds, ex, value):
+    assert not kept_if_solver_adds(ex, {"filled_sentence_correct": value})
+
+
+@pytest.mark.parametrize("extra", [{"filled_sentence_correct": True}, {"filled_sentence_correct": None}, {}])
+def test_exercise_with_a_correct_sentence_or_no_verdict_is_kept(kept_if_solver_adds, extra):
+    assert kept_if_solver_adds(BUS, extra)
+
+
 # ---- Grading: a correct_the_sentence answer must be the whole sentence ----
 
 RAIN = correct("Wann es regnet, bleibe ich lieber zu Hause und lese ein Buch.",
@@ -359,7 +372,9 @@ def test_generation_prompt_contains_the_rule(rule):
     '"erledigt seine Assistentin" or "erledigen seine Assistentinnen"',
     "another order counts only if the sentence keeps its beginning",
     "Never name a rewording, a synonym in another place, a typo or a spelling variant",
-    'Reply with JSON only: {"answer": "...", "other_valid_answer": "..." or null}',
+    'Reply with JSON only: {"answer": "...", "filled_sentence": "...", "filled_sentence_correct": true or false, "other_valid_answer": "..." or null}',
+    '"filled_sentence_correct" is false if that sentence is not correct German',
+    "muss er alle Reifen noch einmal gründlich zu kontrollieren",
 ])
 def test_solver_prompt_contains_the_rule(rule):
     assert rule in one_line(exercises.SOLVE_SYSTEM)
@@ -389,9 +404,24 @@ def generation_message(make, fake_glm, category):
     "Forbidden: exercises about the free position of adverbs, time words and objects in the middle",
     "at most 4 words away from its correct position",
     "they win over the learner's own mistakes",
+    'The "prompt" field must contain the word order mistake',
+    '"prompt" and "answer" must differ',
 ])
 def test_word_order_prompt_contains_the_rule(make, fake_glm, rule):
     assert rule in generation_message(make, fake_glm, "wortstellung")
+
+
+def test_word_order_prompt_has_a_wrong_and_a_right_sentence_per_pattern(make, fake_glm):
+    message = generation_message(make, fake_glm, "wortstellung")
+    assert len(exercises.WORD_ORDER_EXAMPLES) == 4
+    for wrong, right in exercises.WORD_ORDER_EXAMPLES:
+        assert f'"prompt": "{wrong}" "answer": "{right}"' in message
+
+
+@pytest.mark.parametrize("wrong, right", exercises.WORD_ORDER_EXAMPLES)
+def test_word_order_examples_pass_our_own_check_at_b2(monkeypatch, wrong, right):
+    monkeypatch.setattr(exercises, "LEVEL", "B2")
+    assert exercises._fault(correct(wrong, right), "wortstellung", mistakes=1) is None
 
 
 def test_other_categories_do_not_get_the_word_order_rules(make, fake_glm):

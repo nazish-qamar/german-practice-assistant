@@ -6,8 +6,8 @@ the background, and the mistakes are stored in a local SQLite database (`fehlerl
 
 At the end of a session you get a report of your mistakes, and you can do written
 exercises built from them. A checklist tracks open problem categories (for example
-`dativ_akkusativ` or `präposition`). A category leaves the checklist after 3 correct
-exercise answers in a row, and comes back if you make that mistake again.
+`dativ_akkusativ` or `präposition`). A category leaves the checklist after 3 exercise
+rounds in a row with only correct answers, and comes back if you make that mistake again.
 
 The language model is Z.AI GLM, used through its OpenAI-compatible API.
 
@@ -110,7 +110,8 @@ Then a model solves the remaining exercises, two at a time, without seeing the a
 3 have passed. If it disagrees with an answer, that exercise is dropped too. The same
 call also asks for a second valid answer. If there is one, the exercise is ambiguous and is
 dropped: "erledigen seine Assistentin" can become "erledigt seine Assistentin" or "erledigen
-seine Assistentinnen". This finds only what the model notices. If fewer than 3 exercises
+seine Assistentinnen". The call also checks the complete sentence: if it is not correct German,
+the exercise is dropped. This finds only what the model notices. If fewer than 3 exercises
 survive, you get only those.
 
 To see why you got fewer than 3, set `$env:GERMAN_DEBUG = "1"`. Each category then shows one line,
@@ -131,6 +132,7 @@ Every candidate is counted once, for the first problem found:
 | zu kurz | too few words for your level |
 | ungültig | breaks another rule from the list above. The brackets say which one |
 | Selbsttest abweichend | the model solved it with a different answer |
+| Satz fehlerhaft | the complete sentence with the answer is not correct German |
 | mehrdeutig | the model found a second valid answer |
 | Selbsttest fehlgeschlagen | the check itself failed, for example a network error |
 | nicht geprüft | not needed, because 3 exercises had already passed |
@@ -139,6 +141,11 @@ When grading, capitalisation and the full stop at the end never decide whether y
 right. Small typos unrelated to the practised rule also count as correct. For "correct the
 sentence" you must write the whole sentence: an answer that is more than one word shorter than
 the solution is wrong, without asking a model.
+
+After each category, the streak changes at most once per round: plus 1 if all your answers in it
+were correct. A wrong answer sets it back to 0. Skipped answers do not count, and with `/ende` the
+answers given so far count. At 3 the category leaves the checklist, so this takes at least three
+sessions.
 
 If your answer is accepted but differs from the solution, the solution is shown too
 (`Referenz: ...`). If it looks wrong or does not fit the hint, the exercise itself was bad.

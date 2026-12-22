@@ -28,7 +28,8 @@ def solve(prompt):
     if kind == "KAPUTT":
         raise RuntimeError("network down")
     return {"answer": "falsch" if kind in ("ANDERS", "BEIDES") else "wenn",
-            "other_valid_answer": "sobald" if kind in ("ZWEI", "BEIDES") else None}
+            "filled_sentence": "Der ganze Satz.", "filled_sentence_correct": kind not in ("FEHLER", "FEHLER2", "BEIDES"),
+            "other_valid_answer": "sobald" if kind in ("ZWEI", "FEHLER2", "BEIDES") else None}
 
 
 @pytest.fixture
@@ -123,6 +124,16 @@ def test_debug_2_lists_every_dropped_candidate_with_its_reason(lines):
 
 def test_debug_2_prints_no_empty_list(lines):
     assert lines([GOOD], debug="2") == ["(1 Kandidaten, 1 behalten)"]
+
+
+def test_wrong_sentence_has_its_own_reason(lines):
+    assert lines([candidate("FEHLER"), GOOD]) == ["(2 Kandidaten, 1 behalten: 1 Satz fehlerhaft)"]
+    listing = lines([candidate("FEHLER")], debug="2")[1]
+    assert listing.endswith("| Satz fehlerhaft: Der ganze Satz.")
+
+
+def test_wrong_sentence_counts_before_a_second_answer(lines):
+    assert lines([candidate("FEHLER2")]) == ["(1 Kandidaten, 0 behalten: 1 Satz fehlerhaft)"]
 
 
 def test_no_reasons_if_everything_was_kept(lines):
