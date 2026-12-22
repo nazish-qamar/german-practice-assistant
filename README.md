@@ -35,6 +35,7 @@ installs them the first time you use `--extra audio`, as in the command under
 | `ZAI_TAGGER_MODEL_2` | `glm-5.2` | Optional. Model B, the second opinion on every sentence |
 | `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models, so not by the default chat model. The tagger always uses `high` |
 | `GERMAN_LEVEL` | `B2` | CEFR level (A1 to C1) for the conversation and the exercises |
+| `GERMAN_DEBUG` | (not set) | `1` shows why exercise candidates were dropped, see [below](#how-exercises-are-checked) |
 | `GERMAN_VOICE` | `de-DE-KatjaNeural` | The tutor's voice in audio mode (an edge-tts voice name, e.g. `de-DE-ConradNeural`) |
 
 In PowerShell, for the current window only:
@@ -105,6 +106,24 @@ call also asks for a second valid answer. If there is one, the exercise is ambig
 dropped: "erledigen seine Assistentin" can become "erledigt seine Assistentin" or "erledigen
 seine Assistentinnen". This finds only what the model notices. If fewer than 3 exercises
 survive, you get only those.
+
+To see why you got fewer than 3, set `$env:GERMAN_DEBUG = "1"`. Each category then shows one line,
+for example:
+
+```
+(7 Kandidaten, 1 behalten: 2 zu kurz, 1 ungültig, 2 Selbsttest abweichend, 1 mehrdeutig)
+```
+
+Every candidate is counted once, for the first problem found:
+
+| Group | Meaning |
+|---|---|
+| zu kurz | too few words for your level |
+| ungültig | breaks another rule from the list above |
+| Selbsttest abweichend | the model solved it with a different answer |
+| mehrdeutig | the model found a second valid answer |
+| Selbsttest fehlgeschlagen | the check itself failed, for example a network error |
+| nicht geprüft | not needed, because 3 exercises had already passed |
 
 When grading, capitalisation and the full stop at the end never decide whether you were
 right. Small typos unrelated to the practised rule also count as correct. For "correct the
