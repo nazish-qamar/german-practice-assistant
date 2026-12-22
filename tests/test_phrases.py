@@ -1,4 +1,4 @@
-"""The report section BESSER FORMULIERT: more natural versions of the learner's sentences."""
+"""The report section BESSER FORMULIERT: more advanced versions of the learner's sentences."""
 import pytest
 
 from german_tutor import cli, db, report
@@ -98,6 +98,38 @@ def test_at_most_three_after_dropping_bad_ones(fake_glm):
     assert [s["original"] for s in result] == sentences[:3]
 
 
+CALL = "Ich rufe dich an, wenn ich zu Hause bin."
+
+
+@pytest.mark.parametrize("better", [
+    "Ich ruf dich an, sobald ich da bin.",
+    "Sobald ich zuhause bin, melde ich mich bei dir.",
+    "Ich hab' vor, mich später bei dir zu melden.",
+    "Hab ich Zeit, melde ich mich bei dir.",
+    "Ich melde mich für 'ne Minute bei dir.",
+    "Ich melde mich für nen Moment bei dir.",
+    "Ich melde mich ned später bei dir.",
+])
+def test_colloquial_suggestion_is_dropped(fake_glm, better):
+    assert suggest(fake_glm, [CALL], item(CALL, better)) == []
+
+
+@pytest.mark.parametrize("better", [
+    "Sobald ich zu Hause bin, melde ich mich bei dir.",
+    "Sobald ich nach Hause gekommen bin, rufe ich dich an.",
+    "Sobald ich Zeit habe, melde ich mich bei dir.",
+])
+def test_standard_german_suggestion_is_kept(fake_glm, better):
+    assert [s["better"] for s in suggest(fake_glm, [CALL], item(CALL, better))] == [better]
+
+
+def test_colloquial_suggestion_does_not_take_a_place(fake_glm):
+    sentences = [f"Das ist mein langer Satz {i}" for i in range(4)]
+    items = [item(sentences[0], "Ich hab einen Satz")] + [item(s, f"Besser {s}") for s in sentences]
+    result = suggest(fake_glm, sentences, *items)
+    assert [s["better"] for s in result] == [f"Besser {s}" for s in sentences[:3]]
+
+
 # --- which sentences are sent ---
 
 def test_short_sentences_are_not_sent(fake_glm):
@@ -126,15 +158,28 @@ def test_default_model_and_level_are_used(fake_glm):
 
 @pytest.mark.parametrize("rule", [
     "They are already correct.",
-    "Never repair grammar",
-    "Keep exactly the same meaning.",
-    "Never add a word that carries new meaning: no new adverbs, connectors or time words",
-    "unless the original has the same idea",
-    "Never turn two statements into cause and effect",
-    "something a person would really say in a conversation",
-    "If you cannot improve a sentence without changing its meaning, return nothing for it.",
-    '"why" is one short sentence in English about the wording only',
-    "at most 3 of them",
+    "For at most 3 of them",
+    f"a more advanced but still natural version at level {report.LEVEL} with the SAME meaning",
+    # allowed
+    "a connector (sobald, nachdem, obwohl, während), but only for a relation the original already expresses",
+    'sobald only for a "wenn" that means "as soon as", never for "if" or "whenever"',
+    "obwohl only if there is already a contrast",
+    "nachdem or während only if the order in time is already clear",
+    "a subordinate clause or an infinitive group",
+    "nominal style or a participle phrase, where it sounds natural",
+    "a fixed expression or collocation (sich melden)",
+    'Use "in der Regel" only to replace "meistens" or "normalerweise"',
+    '"Ich rufe dich an, wenn ich zu Hause bin." -> "Sobald ich zu Hause bin, melde ich mich bei dir."',
+    # forbidden
+    'Contractions and colloquial forms: ruf, hab, zuhause, "was" for "etwas", "noch was"',
+    "New facts, and new time or quantity words (such as manchmal, täglich)",
+    "Turning two statements into cause and effect, or into a contrast, unless the original says so",
+    "Grammar corrections. If a sentence seems to contain a mistake, skip it",
+    # the rest
+    "natural standard German that also works in a conversation with a colleague",
+    "If there is no better version without changing the meaning, return nothing for that sentence",
+    '"why" is one short sentence in English that names the structure you used',
+    "no grammar rules and no claims about the meaning",
 ])
 def test_prompt_contains_the_rule(rule):
     assert rule in " ".join(report.PHRASES_SYSTEM.split())  # line breaks do not matter
