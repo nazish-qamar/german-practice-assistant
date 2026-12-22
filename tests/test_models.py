@@ -1,37 +1,26 @@
-"""ZAI_CHAT_MODEL and ZAI_TAGGER_MODEL fall back to ZAI_MODEL, which falls back to the default."""
-import os
-
-import pytest
-
+"""Which model is used for what:
+chat     ZAI_CHAT_MODEL, then ZAI_MODEL, then glm-5.2
+tagger A ZAI_TAGGER_MODEL, then glm-5.3-flash (ZAI_MODEL does not count)
+tagger B ZAI_TAGGER_MODEL_2, then glm-5.2     (ZAI_MODEL does not count)"""
 from german_tutor import glm, tagger
 
 
-def test_nothing_set_gives_default():
-    assert glm.pick_model("ZAI_CHAT_MODEL", env={}) == "glm-5.3-flash"
-    assert glm.pick_model("ZAI_TAGGER_MODEL", env={}) == "glm-5.3-flash"
+def test_defaults():
+    assert glm.pick_models({}) == ("glm-5.2", "glm-5.3-flash", "glm-5.2")
 
 
-def test_only_zai_model_set_is_used_for_both():
-    env = {"ZAI_MODEL": "glm-5.2"}
-    assert glm.pick_model("ZAI_CHAT_MODEL", env=env) == "glm-5.2"
-    assert glm.pick_model("ZAI_TAGGER_MODEL", env=env) == "glm-5.2"
+def test_zai_model_changes_only_the_chat_model():
+    assert glm.pick_models({"ZAI_MODEL": "x"}) == ("x", "glm-5.3-flash", "glm-5.2")
 
 
-def test_specific_setting_wins_over_zai_model():
-    env = {"ZAI_MODEL": "glm-5.2", "ZAI_CHAT_MODEL": "chat-x", "ZAI_TAGGER_MODEL": "tagger-y"}
-    assert glm.pick_model("ZAI_CHAT_MODEL", env=env) == "chat-x"
-    assert glm.pick_model("ZAI_TAGGER_MODEL", env=env) == "tagger-y"
-
-
-def test_one_specific_setting_leaves_the_other_on_zai_model():
-    env = {"ZAI_MODEL": "glm-5.2", "ZAI_TAGGER_MODEL": "tagger-y"}
-    assert glm.pick_model("ZAI_CHAT_MODEL", env=env) == "glm-5.2"
-    assert glm.pick_model("ZAI_TAGGER_MODEL", env=env) == "tagger-y"
+def test_specific_settings_win():
+    env = {"ZAI_MODEL": "x", "ZAI_CHAT_MODEL": "chat", "ZAI_TAGGER_MODEL": "a", "ZAI_TAGGER_MODEL_2": "b"}
+    assert glm.pick_models(env) == ("chat", "a", "b")
 
 
 def test_empty_setting_counts_as_not_set():
-    env = {"ZAI_MODEL": "glm-5.2", "ZAI_CHAT_MODEL": ""}
-    assert glm.pick_model("ZAI_CHAT_MODEL", env=env) == "glm-5.2"
+    env = {"ZAI_MODEL": "x", "ZAI_CHAT_MODEL": "", "ZAI_TAGGER_MODEL": "", "ZAI_TAGGER_MODEL_2": ""}
+    assert glm.pick_models(env) == ("x", "glm-5.3-flash", "glm-5.2")
 
 
 def test_ask_functions_default_to_chat_model(monkeypatch):
@@ -66,11 +55,6 @@ def test_tagger_uses_tagger_model(monkeypatch):
     used.clear()
     tagger.tag("Ich gehe nach Hause.", model="explicit")   # an explicit model still wins for A
     assert sorted(used) == sorted(["explicit", glm.TAGGER_MODEL_2])
-
-
-@pytest.mark.skipif(bool(os.environ.get("ZAI_TAGGER_MODEL_2")), reason="ZAI_TAGGER_MODEL_2 is set")
-def test_tagger_model_2_defaults_to_glm_5_2():
-    assert glm.TAGGER_MODEL_2 == "glm-5.2"
 
 
 def test_effort_per_call():

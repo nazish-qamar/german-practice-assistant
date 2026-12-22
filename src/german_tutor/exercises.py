@@ -31,10 +31,13 @@ MAX_CHANGED_WORDS_WORD_ORDER = 5                # ... for wortstellung, where wo
 MIN_WORDS = {"A1": 3, "A2": 5, "B1": 6, "B2": 9, "C1": 10}  # shortest sentence per level (a blank is one word)
 BLANK = re.compile(r"_{3,}")                    # a blank is three or more underscores
 
+WHOLE_SENTENCE_NOTE = "Schreibe den ganzen Satz neu."
+
+# For the prompts and the judge. Never shown to the learner: it can give answers away (zum, zur).
 CATEGORY_HELP = {
     "dativ_akkusativ": "the gender is right but the case is wrong (dative vs accusative)",
     "artikel_genus": "the article belongs to the wrong gender (der/die/das), or an article is missing or must be contracted (zum, zur, vom, im)",
-    "verbkonjugation": "wrong verb ending or form",
+    "verbkonjugation": "wrong ending or form of a finite verb",
     "wortstellung": "word order, e.g. verb in second position",
     "präposition": "wrong preposition for the verb or meaning",
     "adjektivendung": "wrong adjective ending",
@@ -49,7 +52,7 @@ CATEGORY_HELP = {
 CATEGORY_FOCUS = {
     "dativ_akkusativ": "Wechselpräpositionen, Verben mit Dativ",
     "artikel_genus": "Genitiv, n-Deklination",
-    "verbkonjugation": "Konjunktiv II, Passiv, Präteritum of irregular verbs, Partizipien",
+    "verbkonjugation": "Konjunktiv II, Passiv (the form of werden), Präteritum of irregular verbs",
     "wortstellung": "Nebensätze, Relativsätze, Infinitivgruppen",
     "präposition": "verbs, adjectives and nouns with a fixed preposition (abhängig von, Interesse an), "
                    "Genitiv prepositions (wegen, trotz, während), da-/wo- words (darauf, worüber)",
@@ -72,6 +75,18 @@ SAME specific rule as one of them, in a new sentence. Example: for "wann -> wenn
 wenn/wann/als, not another pair of words such as wissen/kennen.
 "based_on" is the number of that mistake.
 
+Category rules:
+- The planted mistake or the blank must belong to the practised category, not to another one.
+- verbkonjugation is only the wrong ending or form of a finite verb. Participles belong to
+  perfekt_partizip ("arbeiten hat" instead of "gearbeitet hat").
+- If one of the learner's mistakes does not fit the practised category, the category wins: base
+  the exercise on another mistake from the list, or else stay as close to that mistake as you can.
+
+Variety:
+- The exercises must differ in sentence structure, in topic and, where possible, in the correct
+  answer. Never write two exercises with the same pattern.
+- If the user message lists sentences already used in this round, differ from those too.
+
 Exercise types (mix them):
 - fill_in: a German sentence with exactly one blank written as _____ . The answer is only the
   missing word(s): one word or a short fixed phrase of at most 3 words.
@@ -84,8 +99,11 @@ Exercise types (mix them):
 Strict rules:
 - The prompt contains only the sentence. NEVER put the answer or a hint in brackets, such as (zu + dem).
   Never use brackets or parentheses in the prompt at all.
-- The hint names the rule in general terms. It must not contain the answer or any form of it.
-- There must be exactly one correct answer. If several words could fit the blank, rewrite the sentence.
+- The hint is one short line in German, in the du-form. It points to the rule in general terms.
+  It must not contain the answer or any form of it, and must not list the possible answers.
+  Good: "Überlege, ob das einmal oder immer wieder passiert." Bad: "als/wenn/wann".
+- There must be exactly one correct answer. Never write an exercise with two plausible correct
+  answers, such as "hat" and "hatte". Rewrite the sentence until only one fits.
 - Apart from the blank or the one planted mistake, the sentence must be natural, correct German.
 
 Reply with JSON only:
@@ -101,6 +119,8 @@ Mark the answer correct if the learner applied that rule correctly. The referenc
 correct solution: also accept any other fully correct German answer. A small typo, or a
 capitalisation or punctuation slip that has nothing to do with the practised rule, must NOT make
 the answer wrong: mark it correct and mention the typo in the feedback.
+For correct_the_sentence the answer must be the whole sentence. If a part of the sentence is
+missing, the answer is wrong, even if the practised rule is applied correctly.
 
 Reply with JSON only:
 {"correct": true or false, "feedback": "one short sentence in English. If wrong, say why and give the correct answer. If correct with a typo, name the typo. Otherwise leave it empty."}"""
@@ -216,7 +236,8 @@ Rules for level {LEVEL}:
 """
 
 
-def generate(conn, category: str) -> list[dict]:
+def generate(conn, category: str, used: list[str] | None = None) -> list[dict]:
+    """used: exercise sentences from earlier in this round, so the new ones can differ."""
     own = db.examples_for(conn, category, limit=5)
     own_text = "\n".join(f"{n}. {r['wrong'] or '(missing word)'} -> {r['correct'] or '(delete)'}"
                          + (f" ({r['explanation']})" if r["explanation"] else "")
@@ -225,6 +246,8 @@ def generate(conn, category: str) -> list[dict]:
             f"Number of exercises: {EXERCISES_PER_CATEGORY + EXTRA_CANDIDATES}\n"
             f"The learner's own recent mistakes in this category:\n{own_text}\n"
             f"{_level_rules(category)}")
+    if used:
+        user += "\nSentences already used in this round:\n" + "\n".join(f"- {s}" for s in used)
     data = glm.ask_json(GENERATE_SYSTEM, user, temperature=0.7)
     return _reliable([ex for ex in data.get("exercises", []) if _valid(ex, category, len(own))])
 
@@ -232,6 +255,9 @@ def generate(conn, category: str) -> list[dict]:
 def grade(exercise: dict, answer: str, category: str) -> tuple[bool, str]:
     if norm(answer) == norm(exercise["answer"]):
         return True, ""
+    if (exercise["type"] == "correct_the_sentence"
+            and len(_words(answer)) < len(_words(exercise["answer"])) - 1):
+        return False, "Your answer is incomplete. Write the whole sentence."
     user = (f"Practised category: {category} ({CATEGORY_HELP.get(category, '')})\n"
             f"Exercise type: {exercise['type']}\nExercise: {exercise['prompt']}\n"
             f"Reference answer: {exercise['answer']}\nLearner's answer: {answer}")
@@ -249,21 +275,25 @@ def run_exercises(conn, input_fn=input, print_fn=print) -> None:
 
     right = asked = 0
     stop = False
+    used = []                                         # sentences of this round, for more variety
     for problem in open_problems:
         if stop:
             break
         category = problem["category"]
         try:
-            exercises = generate(conn, category)
+            exercises = generate(conn, category, used)
         except Exception as e:
             print_fn(f"\nCould not create exercises for {category}: {e}")
             continue
         if not exercises:
             print_fn(f"\nNo reliable exercises for {category} this time. Try again later.")
             continue
-        print_fn(f"\n=== {category} ({CATEGORY_HELP.get(category, '')}) ===")
+        used += [ex["prompt"] for ex in exercises]
+        print_fn(f"\n=== {category} ===")
         for i, ex in enumerate(exercises, 1):
             print_fn(f"\n{i}. [{ex['type']}] {ex['prompt']}")
+            if ex["type"] == "correct_the_sentence":
+                print_fn(f"   {WHOLE_SENTENCE_NOTE}")
             if ex["hint"]:
                 print_fn(f"   Hint: {ex['hint']}")
             answer = input_fn("   Your answer: ").strip()

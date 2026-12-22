@@ -133,3 +133,120 @@ def test_capitalisation_and_end_punctuation_are_graded_correct_without_the_judge
     assert exercises.grade(sentence, "ich warte auf den bus", "präposition") == (True, "")
     assert exercises.grade(sentence, "Ich warte auf den Bus!", "präposition") == (True, "")
     assert exercises.grade(fill_in("___ Mann gibt der Frau das Buch.", "Der"), "der", "artikel_genus") == (True, "")
+
+
+# ---- Grading: a correct_the_sentence answer must be the whole sentence ----
+
+RAIN = correct("Wann es regnet, bleibe ich lieber zu Hause und lese ein Buch.",
+               "Wenn es regnet, bleibe ich lieber zu Hause und lese ein Buch.")
+
+
+@pytest.fixture
+def judge(fake_glm):
+    """A judge that accepts everything, so only the code check can say no."""
+    fake_glm.json = lambda system, user, model=None, effort=None: {"correct": True, "feedback": "ok"}
+    return fake_glm
+
+
+def test_incomplete_sentence_is_wrong_without_the_judge(judge):
+    ok, feedback = exercises.grade(RAIN, "Wenn es regnet, bleice ich lieber zu...", "wortwahl")
+    assert not ok
+    assert "incomplete" in feedback
+    assert judge.json_calls == []
+
+
+@pytest.mark.parametrize("answer", [
+    "Wenn es regnet, bleibe ich zu Hause und lese ein Buch.",          # one word missing
+    "Wenn es regnet, bleice ich lieber zu Hause und lese ein Buch.",   # only a typo
+])
+def test_one_missing_word_or_a_typo_goes_to_the_judge(judge, answer):
+    assert exercises.grade(RAIN, answer, "wortwahl") == (True, "ok")
+    assert len(judge.json_calls) == 1
+
+
+def test_fill_in_answer_may_be_shorter_than_the_reference(judge):
+    ex = fill_in("Er interessiert sich ___ Musik.", "sehr für die")
+    assert exercises.grade(ex, "für", "präposition") == (True, "ok")
+
+
+# ---- Display ----
+
+def test_only_correct_the_sentence_asks_for_the_whole_sentence(make, fake_glm):
+    sentence, blank = correct("Ich helfe die Frau.", "Ich helfe der Frau."), fill_in("Ich fahre mit ___ Bus.", "dem")
+    make([sentence, blank])                    # sets up the fake GLM with these two exercises
+    conn = db.connect(":memory:")
+    db.log_mistake(conn, db.start_session(conn), "dativ_akkusativ", "a", "b")
+    out = []
+    exercises.run_exercises(conn, input_fn=lambda prompt: "", print_fn=out.append)
+    place = next(i for i, line in enumerate(out) if sentence["prompt"] in line)
+    assert out[place + 1].strip() == "Schreibe den ganzen Satz neu."
+    assert sum("ganzen Satz" in line for line in out) == 1
+
+
+@pytest.mark.parametrize("category", exercises.CATEGORY_HELP)
+def test_heading_is_only_the_category_name(make, category):
+    make([fill_in("Ich fahre mit ___ Bus.", "dem")], category)   # sets up the fake GLM
+    conn = db.connect(":memory:")
+    db.log_mistake(conn, db.start_session(conn), category, "a", "b")
+    out = []
+    exercises.run_exercises(conn, input_fn=lambda prompt: "", print_fn=out.append)
+    assert [line.strip() for line in out if "===" in line] == [f"=== {category} ==="]
+    assert exercises.CATEGORY_HELP[category] not in "\n".join(out)
+
+
+# ---- Variety: the next category sees the sentences already used in this round ----
+
+def test_next_category_gets_the_sentences_already_used(fake_glm):
+    def json(system, user, model=None, effort=None):
+        if system.startswith("You write"):
+            category = "plural" if "Category: plural" in user else "wortwahl"
+            return {"exercises": [fill_in(f"Der ___ Satz für {category}.", "neue")]}
+        return {"answer": "neue"}
+
+    fake_glm.json = json
+    conn = db.connect(":memory:")
+    for category in ("plural", "wortwahl"):
+        db.log_mistake(conn, db.start_session(conn), category, "a", "b")
+    exercises.run_exercises(conn, input_fn=lambda prompt: "", print_fn=lambda *a: None)
+
+    first, second = [user for system, user, *_ in fake_glm.json_calls if system.startswith("You write")]
+    first_category = "plural" if "Category: plural" in first else "wortwahl"
+    assert "already used" not in first
+    assert f"already used in this round:\n- Der ___ Satz für {first_category}." in second
+
+
+# ---- Rules that only the prompts can enforce ----
+
+def one_line(text):
+    return " ".join(text.split())              # line breaks do not matter
+
+
+@pytest.mark.parametrize("rule", [
+    # category
+    "must belong to the practised category, not to another one",
+    "verbkonjugation is only the wrong ending or form of a finite verb",
+    'Participles belong to perfekt_partizip ("arbeiten hat" instead of "gearbeitet hat")',
+    "the category wins",
+    'Never write an exercise with two plausible correct answers, such as "hat" and "hatte"',
+    # variety
+    "must differ in sentence structure, in topic and, where possible, in the correct answer",
+    "Never write two exercises with the same pattern",
+    "sentences already used in this round, differ from those too",
+    # hints
+    "The hint is one short line in German, in the du-form",
+    "must not list the possible answers",
+    'Bad: "als/wenn/wann"',
+])
+def test_generation_prompt_contains_the_rule(rule):
+    assert rule in one_line(exercises.GENERATE_SYSTEM)
+
+
+def test_verbkonjugation_does_not_ask_for_participles():
+    assert "Partizip" not in exercises.CATEGORY_FOCUS["verbkonjugation"]
+    assert "finite verb" in exercises.CATEGORY_HELP["verbkonjugation"]
+
+
+def test_judge_prompt_contains_the_rules():
+    prompt = one_line(exercises.JUDGE_SYSTEM)
+    assert "If a part of the sentence is missing, the answer is wrong" in prompt
+    assert "must NOT make the answer wrong: mark it correct and mention the typo" in prompt

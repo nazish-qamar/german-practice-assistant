@@ -2,26 +2,33 @@
 
 Settings (environment variables, all optional except the key):
     ZAI_API_KEY   your key
-    ZAI_MODEL         default glm-5.3-flash
-    ZAI_CHAT_MODEL    model for chat, report and exercises (falls back to ZAI_MODEL)
-    ZAI_TAGGER_MODEL  model A of the mistake tagger (falls back to ZAI_MODEL)
+    ZAI_CHAT_MODEL    model for chat, report and exercises (falls back to ZAI_MODEL, then glm-5.2)
+    ZAI_MODEL         second choice for the chat model, never used by the tagger
+    ZAI_TAGGER_MODEL  model A of the mistake tagger, default glm-5.3-flash
     ZAI_TAGGER_MODEL_2  model B of the mistake tagger, default glm-5.2
     ZAI_EFFORT        low / high / max, used by GLM-5.3 models only
 """
 import json
 import os
 
-DEFAULT_MODEL = "glm-5.3-flash"
+
+def pick_model(variables: list[str], default: str, env=os.environ) -> str:
+    """The first of these environment variables that is set and not empty, otherwise the default."""
+    for name in variables:
+        if env.get(name):
+            return env[name]
+    return default
 
 
-def pick_model(specific_var: str, env=os.environ) -> str:
-    """The model named in specific_var if it is set, otherwise ZAI_MODEL, otherwise the default."""
-    return env.get(specific_var) or env.get("ZAI_MODEL") or DEFAULT_MODEL
+def pick_models(env=os.environ) -> tuple[str, str, str]:
+    """Chat model, tagger model A, tagger model B. ZAI_MODEL does not change the tagger:
+    A and B must stay two different models, otherwise their agreement means little."""
+    return (pick_model(["ZAI_CHAT_MODEL", "ZAI_MODEL"], "glm-5.2", env),
+            pick_model(["ZAI_TAGGER_MODEL"], "glm-5.3-flash", env),
+            pick_model(["ZAI_TAGGER_MODEL_2"], "glm-5.2", env))
 
 
-CHAT_MODEL = pick_model("ZAI_CHAT_MODEL")
-TAGGER_MODEL = pick_model("ZAI_TAGGER_MODEL")
-TAGGER_MODEL_2 = os.environ.get("ZAI_TAGGER_MODEL_2") or "glm-5.2"
+CHAT_MODEL, TAGGER_MODEL, TAGGER_MODEL_2 = pick_models()
 EFFORT = os.environ.get("ZAI_EFFORT", "low")
 BASE_URL = "https://api.z.ai/api/paas/v4/"
 

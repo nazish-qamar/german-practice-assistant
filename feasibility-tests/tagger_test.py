@@ -2,7 +2,7 @@
 
 Calls german_tutor.tagger.tag(), so what you test here is exactly what cli.py uses:
 two models tag every sentence at effort "high", and only mistakes both found are kept.
-    Model A: ZAI_TAGGER_MODEL (falls back to ZAI_MODEL, then glm-5.3-flash)
+    Model A: ZAI_TAGGER_MODEL (default glm-5.3-flash)
     Model B: ZAI_TAGGER_MODEL_2 (default glm-5.2)
 
 Text only. No audio, no database. Costs money: two real API calls per sentence.

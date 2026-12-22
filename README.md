@@ -29,11 +29,11 @@ installs them the first time you use `--extra audio`, as in the command under
 | Variable | Default | Meaning |
 |---|---|---|
 | `ZAI_API_KEY` | (required) | Your Z.AI API key |
-| `ZAI_MODEL` | `glm-5.3-flash` | Model for chat, tagging, report and exercises |
-| `ZAI_CHAT_MODEL` | `ZAI_MODEL` | Optional. Model for the conversation, the report and the exercises |
-| `ZAI_TAGGER_MODEL` | `ZAI_MODEL` | Optional. Model A for finding mistakes in your sentences |
+| `ZAI_CHAT_MODEL` | `ZAI_MODEL`, then `glm-5.2` | Model for the conversation, the report and the exercises |
+| `ZAI_MODEL` | (not set) | Used for the chat model if `ZAI_CHAT_MODEL` is not set. It does not change the tagger |
+| `ZAI_TAGGER_MODEL` | `glm-5.3-flash` | Optional. Model A for finding mistakes in your sentences |
 | `ZAI_TAGGER_MODEL_2` | `glm-5.2` | Optional. Model B, the second opinion on every sentence |
-| `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models |
+| `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models, so not by the default chat model. The tagger always uses `high` |
 | `GERMAN_LEVEL` | `B2` | CEFR level (A1 to C1) for the conversation and the exercises |
 | `GERMAN_VOICE` | `de-DE-KatjaNeural` | The tutor's voice in audio mode (an edge-tts voice name, e.g. `de-DE-ConradNeural`) |
 
@@ -83,7 +83,9 @@ sentence is not analysed. Punctuation and capitalisation are never counted as mi
 Every exercise tests the same rule as one of your own logged mistakes, in a new sentence.
 From level B1 up (`GERMAN_LEVEL`), the model is also told to avoid beginner drills, to write
 longer sentences on adult topics, and to use a focus for each category (for example
-als/wenn/wann for `wortwahl`) where it fits your mistake.
+als/wenn/wann for `wortwahl`) where it fits your mistake. The exercises of one round should
+differ in structure and topic, and hints are in German. These are instructions to the model,
+not checked by code.
 
 Before you see an exercise, plain code drops a candidate that:
 
@@ -102,7 +104,9 @@ Then a model solves the remaining exercises, two at a time, without seeing the a
 exercises survive, you get only those.
 
 When grading, capitalisation and the full stop at the end never decide whether you were
-right. Small typos unrelated to the practised rule also count as correct.
+right. Small typos unrelated to the practised rule also count as correct. For "correct the
+sentence" you must write the whole sentence: an answer that is more than one word shorter than
+the solution is wrong, without asking a model.
 
 ## Run
 
