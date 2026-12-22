@@ -25,6 +25,8 @@ uv sync
 |---|---|---|
 | `ZAI_API_KEY` | (required) | Your Z.AI API key |
 | `ZAI_MODEL` | `glm-5.3-flash` | Model for chat, tagging, report and exercises |
+| `ZAI_CHAT_MODEL` | `ZAI_MODEL` | Optional. Model for the conversation, the report and the exercises |
+| `ZAI_TAGGER_MODEL` | `ZAI_MODEL` | Optional. Model for finding mistakes in your sentences |
 | `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models |
 | `GERMAN_LEVEL` | `B2` | CEFR level (A1 to C1) for the conversation and the exercises |
 

@@ -74,4 +74,4 @@ def check_entries(sentence: str, result: dict) -> dict:
 
 def tag(sentence: str, model: str | None = None) -> dict:
     """Returns {"fixed": str, "kept": [entries to log], "unverified": [entries NOT to log]}."""
-    return check_entries(sentence, glm.ask_json(SYSTEM_PROMPT, sentence, model=model))
+    return check_entries(sentence, glm.ask_json(SYSTEM_PROMPT, sentence, model=model or glm.TAGGER_MODEL))

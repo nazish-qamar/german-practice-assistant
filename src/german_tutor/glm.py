@@ -2,13 +2,24 @@
 
 Settings (environment variables, all optional except the key):
     ZAI_API_KEY   your key
-    ZAI_MODEL     default glm-5.3-flash
-    ZAI_EFFORT    low / high / max, used by GLM-5.3 models only
+    ZAI_MODEL         default glm-5.3-flash
+    ZAI_CHAT_MODEL    model for chat, report and exercises (falls back to ZAI_MODEL)
+    ZAI_TAGGER_MODEL  model for the mistake tagger (falls back to ZAI_MODEL)
+    ZAI_EFFORT        low / high / max, used by GLM-5.3 models only
 """
 import json
 import os
 
-MODEL = os.environ.get("ZAI_MODEL", "glm-5.3-flash")
+DEFAULT_MODEL = "glm-5.3-flash"
+
+
+def pick_model(specific_var: str, env=os.environ) -> str:
+    """The model named in specific_var if it is set, otherwise ZAI_MODEL, otherwise the default."""
+    return env.get(specific_var) or env.get("ZAI_MODEL") or DEFAULT_MODEL
+
+
+CHAT_MODEL = pick_model("ZAI_CHAT_MODEL")
+TAGGER_MODEL = pick_model("ZAI_TAGGER_MODEL")
 EFFORT = os.environ.get("ZAI_EFFORT", "low")
 BASE_URL = "https://api.z.ai/api/paas/v4/"
 
@@ -44,13 +55,13 @@ def _chat(system: str, user: str, model: str, temperature: float, json_mode: boo
 
 
 def ask_text(system: str, user: str, model: str | None = None, temperature: float = 0.3) -> str:
-    return _chat(system, user, model or MODEL, temperature, json_mode=False)
+    return _chat(system, user, model or CHAT_MODEL, temperature, json_mode=False)
 
 
 def ask_json(system: str, user: str, model: str | None = None, temperature: float = 0.0) -> dict:
     """Ask for JSON. Retries once if the reply is not valid JSON."""
     for attempt in range(2):
-        text = _chat(system, user, model or MODEL, temperature, json_mode=True)
+        text = _chat(system, user, model or CHAT_MODEL, temperature, json_mode=True)
         try:
             return json.loads(text)
         except json.JSONDecodeError:
@@ -60,7 +71,7 @@ def ask_json(system: str, user: str, model: str | None = None, temperature: floa
 
 def ask_chat(messages: list[dict], model: str | None = None, temperature: float = 0.7) -> str:
     """Continue a conversation. messages = [{"role": "system"|"user"|"assistant", "content": ...}]."""
-    model = model or MODEL
+    model = model or CHAT_MODEL
     resp = _get_client().chat.completions.create(
         model=model, temperature=temperature, messages=messages,
         extra_body=thinking_settings(model),

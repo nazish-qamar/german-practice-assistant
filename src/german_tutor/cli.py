@@ -104,7 +104,11 @@ def main() -> None:
     args = parser.parse_args()
 
     conn = db.connect(args.db)
-    print(f"Niveau {exercises.LEVEL}, Modell {glm.MODEL}. Schreibe /ende, um das Gespräch zu beenden.")
+    if glm.CHAT_MODEL == glm.TAGGER_MODEL:
+        models = f"Modell {glm.CHAT_MODEL}"
+    else:
+        models = f"Chat-Modell {glm.CHAT_MODEL}, Tagger-Modell {glm.TAGGER_MODEL}"
+    print(f"Niveau {exercises.LEVEL}, {models}. Schreibe /ende, um das Gespräch zu beenden.")
     session_id = run_session(
         conn,
         listen=lambda: input("\nDu: "),
