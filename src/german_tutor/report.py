@@ -12,25 +12,30 @@ from german_tutor.tagger import words
 
 MIN_WORDS_TO_IMPROVE = 5
 MAX_SENTENCES_TO_IMPROVE = 10  # sent to GLM, the longest ones
-MAX_SUGGESTIONS = 5            # shown in the report
+MAX_SUGGESTIONS = 3            # shown in the report
 
 SUMMARY_SYSTEM = """You are a friendly German teacher. Below is a list of the learner's
 mistakes from one practice session. In at most 3 short sentences of simple English,
 name the main pattern and the one thing to focus on next. Do not repeat the list."""
 
 PHRASES_SYSTEM = f"""You are a German teacher. The learner wants to sound natural at level {LEVEL}.
-Below are sentences the learner said, one per line. Suggest a better German version for
-at most {MAX_SUGGESTIONS} of them.
+Below are sentences from a conversation, one per line. They are already correct. Reword
+at most {MAX_SUGGESTIONS} of them so that they sound more natural.
 
 Rules:
-- Keep exactly the same meaning. Never add facts, opinions or details.
-- Suggest something only if your version is clearly more natural or clearly closer to level
-  {LEVEL}: connectors (obwohl, trotzdem, dennoch), subordinate clauses, fixed expressions,
-  or nominal style where it sounds natural.
-- Skip every sentence that is already good. Fewer suggestions, or none, is a good answer.
+- Reword the style only. Never repair grammar: if a sentence seems to contain a mistake,
+  skip it.
+- Keep exactly the same meaning. Never add a word that carries new meaning: no new adverbs,
+  connectors or time words (such as deshalb, manchmal) unless the original has the same idea.
+- Never turn two statements into cause and effect, or into a contrast, unless the original
+  says so.
+- Your version must be something a person would really say in a conversation.
+- If you cannot improve a sentence without changing its meaning, return nothing for it.
+  Fewer suggestions, or none, is a good answer.
 - Your version must be correct German. Check articles, cases, endings and verb position.
 - "original" must be copied exactly from the list. At most one suggestion per sentence.
-- "better" is in German. "why" is one short sentence in English.
+- "better" is in German. "why" is one short sentence in English about the wording only:
+  no grammar rules and no claims about the meaning.
 
 Reply with JSON only, in this exact shape. The list may be empty:
 {{"suggestions": [{{"original": "...", "better": "...", "why": "..."}}]}}"""

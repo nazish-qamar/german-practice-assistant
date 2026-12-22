@@ -169,8 +169,8 @@ def run_session(conn, listen, speak, topic: str, notify=None) -> tuple[int, dict
             notes["disputed"] += [{**d, "sentence": sentence} for d in result["disputed"]]
             notes["style_notes"] += [{"note": n, "sentence": sentence} for n in result["style_notes"]]
             notes["single_model"] += result["single_model"]
-            has_mistake = result["kept"] or result["disputed"]
-            notes["sentences"].append((has_mistake and result["fixed"]) or sentence)
+            if not result["disputed"]:  # with a disputed mistake we have no reliable version
+                notes["sentences"].append((result["kept"] and result["fixed"]) or sentence)
             for m in result["kept"]:
                 db.log_mistake(conn, session_id, m["category"], m["wrong"], m["correct"],
                                m.get("explanation", ""), sentence)

@@ -91,11 +91,11 @@ def test_only_one_suggestion_per_sentence(fake_glm):
     assert [s["better"] for s in result] == [TIRED_BETTER]
 
 
-def test_at_most_five_after_dropping_bad_ones(fake_glm):
+def test_at_most_three_after_dropping_bad_ones(fake_glm):
     sentences = [f"Das ist mein langer Satz {i}" for i in range(8)]
     items = [item(s, f"Besser {s}") for s in sentences]
     result = suggest(fake_glm, sentences, item("Unbekannt", "Besser"), *items)
-    assert [s["original"] for s in result] == sentences[:5]
+    assert [s["original"] for s in result] == sentences[:3]
 
 
 # --- which sentences are sent ---
@@ -124,18 +124,34 @@ def test_default_model_and_level_are_used(fake_glm):
     assert f"level {report.LEVEL}" in system
 
 
-def test_session_collects_corrected_or_original_sentences(fake_glm, monkeypatch):
+@pytest.mark.parametrize("rule", [
+    "They are already correct.",
+    "Never repair grammar",
+    "Keep exactly the same meaning.",
+    "Never add a word that carries new meaning: no new adverbs, connectors or time words",
+    "unless the original has the same idea",
+    "Never turn two statements into cause and effect",
+    "something a person would really say in a conversation",
+    "If you cannot improve a sentence without changing its meaning, return nothing for it.",
+    '"why" is one short sentence in English about the wording only',
+    "at most 3 of them",
+])
+def test_prompt_contains_the_rule(rule):
+    assert rule in " ".join(report.PHRASES_SYSTEM.split())  # line breaks do not matter
+
+
+def test_session_collects_only_reliable_sentences(fake_glm, monkeypatch):
     mistake = {"wrong": "der", "correct": "dem", "category": "artikel_genus"}
 
     def tag(sentence):
         if sentence == "Satz kaputt.":
             raise RuntimeError("model A failed")
         return {"fixed": f"FIXED {sentence}", "unverified": [], "style_notes": [], "single_model": False,
-                "kept": [mistake] if "logged" in sentence else [],
-                "disputed": [{**mistake, "model": "b"}] if "disputed" in sentence else []}
+                "kept": [mistake] if "logged" in sentence or "both" in sentence else [],
+                "disputed": [{**mistake, "model": "b"}] if "disputed" in sentence or "both" in sentence else []}
 
     monkeypatch.setattr(cli.tagger, "tag", tag)
     fake_glm.chat = lambda messages: "Hallo!"
-    inputs = iter(["Satz logged. Satz disputed. Satz richtig. Satz kaputt.", "/ende"])
+    inputs = iter(["Satz logged. Satz disputed. Satz both. Satz richtig. Satz kaputt.", "/ende"])
     _, notes = cli.run_session(db.connect(":memory:"), lambda: next(inputs), lambda text: None, "Alltag")
-    assert notes["sentences"] == ["FIXED Satz logged.", "FIXED Satz disputed.", "Satz richtig."]
+    assert notes["sentences"] == ["FIXED Satz logged.", "Satz richtig."]
