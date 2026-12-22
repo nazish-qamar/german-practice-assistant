@@ -104,7 +104,8 @@ Before you see an exercise, plain code drops a candidate that:
 - **correct the sentence:** differs from its answer in more than one place, or in more than
   3 words (5 for word order). So a sentence with an extra spelling, capitalisation or comma
   mistake is dropped. A missing full stop at the end does not count. For word order, a verb may
-  move next to a comma, but the punctuation inside the sentence must stay the same.
+  move next to a comma, but the punctuation inside the sentence must stay the same. For
+  `verbkonjugation`, exactly one word must be replaced by one other word.
 
 Then a model solves the remaining exercises, two at a time, without seeing the answers, until
 3 have passed. If it disagrees with an answer, that exercise is dropped too. The same

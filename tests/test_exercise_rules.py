@@ -268,6 +268,38 @@ def test_solver_sees_only_verb_hints(make, fake_glm):
     assert "Hint" not in second
 
 
+# ---- verbkonjugation: one word is replaced by one other word ----
+
+STUMBLED = correct("Ich habe gesehen, dass er auf der Treppe gestoltert hat.",
+                   "Ich habe gesehen, dass er auf der Treppe gestolpert ist.")
+
+
+@pytest.mark.parametrize("ex, reason", [
+    (STUMBLED, "mehr als ein Wort"),                                                          # the real case
+    (correct("Das Auto heute repariert.", "Das Auto wird heute repariert."), "mehr als ein Wort"),   # insertion
+    (correct("Er würde wird morgen kommen.", "Er wird morgen kommen."), "mehr als ein Wort"),        # deletion
+    (correct("Morgen ich würde gern kommen.", "Morgen würde ich gern kommen."), "mehr als eine Änderung"),  # reorder
+])
+def test_verb_exercise_with_more_than_one_word_is_dropped(ex, reason):
+    assert exercises._fault(ex, "verbkonjugation", mistakes=1) == ("ungültig", reason)
+
+
+@pytest.mark.parametrize("wrong, answer", [
+    ("Mein Bruder arbeiten in Köln.", "Mein Bruder arbeitet in Köln."),
+    ("Wenn er kommen, freue ich mich.", "Wenn er kommt, freue ich mich."),
+])
+def test_verb_exercise_with_one_replaced_word_is_kept(make, wrong, answer):
+    assert kept(make, correct(wrong, answer), "verbkonjugation")
+
+
+def test_two_words_may_change_in_other_categories(make):
+    assert kept(make, STUMBLED, "perfekt_partizip")
+
+
+def test_verb_blank_may_have_two_words(make):
+    assert kept(make, fill_in("Er ___ über das Geschenk.", "freut sich", hint="Verb: sich freuen"), "verbkonjugation")
+
+
 # ---- Word order: a comma belongs to its place, not to the word before it ----
 
 @pytest.mark.parametrize("wrong, answer", [
@@ -346,6 +378,7 @@ def one_line(text):
     "verbkonjugation is only the wrong ending or form of a finite verb",
     'Participles belong to perfekt_partizip ("arbeiten hat" instead of "gearbeitet hat")',
     "the category wins",
+    "For correct_the_sentence in verbkonjugation, replace exactly one word by one other word: no added, missing or moved words",
     'Never write an exercise with two plausible correct answers, such as "hat" and "hatte"',
     # variety
     "must differ in sentence structure, in topic and, where possible, in the correct answer",

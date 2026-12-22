@@ -126,6 +126,8 @@ Category rules:
 - The planted mistake or the blank must belong to the practised category, not to another one.
 - verbkonjugation is only the wrong ending or form of a finite verb. Participles belong to
   perfekt_partizip ("arbeiten hat" instead of "gearbeitet hat").
+- For correct_the_sentence in verbkonjugation, replace exactly one word by one other word: no
+  added, missing or moved words.
 - If one of the learner's mistakes does not fit the practised category, the category wins: base
   the exercise on another mistake from the list, or else stay as close to that mistake as you can.
 
@@ -247,6 +249,8 @@ def _change_fault(wrong: str, answer: str, category: str) -> str:
     if len(changes) != 1:
         return "mehr als eine Änderung"
     _, i1, i2, j1, j2 = changes[0]
+    if category == "verbkonjugation" and (i2 - i1, j2 - j1) != (1, 1):
+        return "mehr als ein Wort"    # one word for one word: "gestoltert hat" is perfekt_partizip
     return "Änderung zu groß" if max(i2 - i1, j2 - j1) > MAX_CHANGED_WORDS else ""
 
 
