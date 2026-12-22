@@ -30,7 +30,7 @@ def setup(fake_glm, monkeypatch):
             if system.startswith("You write"):
                 return {"exercises": [dict(c) for c in candidates]}
             assert system.startswith("You solve"), "the judge must not be called here"
-            return {"answer": solve(user.split("Exercise: ", 1)[1])}
+            return {"answer": solve(user.split("Exercise: ", 1)[1]), "other_valid_answer": None}
 
         fake_glm.json = json
         monkeypatch.setattr(exercises, "LEVEL", level)

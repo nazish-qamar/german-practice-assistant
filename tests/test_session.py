@@ -21,7 +21,7 @@ def scripted_json(system, user, model=None, effort=None):
     if system.startswith("You write"):
         return {"exercises": [{"type": "fill_in", "prompt": "mit ___ Auto", "answer": "dem", "hint": "", "based_on": 1}] * 5}
     if system.startswith("You solve"):
-        return {"answer": "dem"}
+        return {"answer": "dem", "other_valid_answer": None}
     return {"correct": True, "feedback": ""}
 
 

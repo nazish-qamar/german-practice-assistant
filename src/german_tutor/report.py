@@ -16,7 +16,8 @@ MAX_SUGGESTIONS = 3            # shown in the report
 
 SUMMARY_SYSTEM = """You are a friendly German teacher. Below is a list of the learner's
 mistakes from one practice session. In at most 3 short sentences of simple English,
-name the main pattern and the one thing to focus on next. Do not repeat the list."""
+name the main pattern and the one thing to focus on next. Do not repeat the list.
+Write plain sentences only: no markdown, no asterisks, no bold text, no lists."""
 
 PHRASES_SYSTEM = f"""You are a German teacher. The learner wants to sound natural at level {LEVEL}.
 Below are sentences from a conversation, one per line. They are already correct. Reword
@@ -107,7 +108,7 @@ def _mistake_lines(conn, session_id: int, use_model: bool) -> list[str]:
 
     if use_model:
         try:
-            patterns = glm.ask_text(SUMMARY_SYSTEM, "\n".join(lines))
+            patterns = glm.ask_text(SUMMARY_SYSTEM, "\n".join(lines)).replace("*", "")  # no markdown
             lines += ["", "PATTERNS", f"  {patterns}"]
         except Exception as e:  # the report is still useful without this paragraph
             lines += ["", f"(pattern summary unavailable: {e})"]

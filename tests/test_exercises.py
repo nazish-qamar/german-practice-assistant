@@ -27,7 +27,7 @@ def scripted_json(system, user, model=None, effort=None):
             good(3), good(4),
         ]}
     if system.startswith("You solve"):
-        return {"answer": "WRONG" if "BAD" in user else answer_for(user)}
+        return {"answer": "WRONG" if "BAD" in user else answer_for(user), "other_valid_answer": None}
     if "Learner's answer: demm" in user:                      # a typo unrelated to the rule
         return {"correct": True, "feedback": "Typo: 'demm' should be 'dem'."}
     return {"correct": False, "feedback": "Wrong preposition, it is 'auf'."}
@@ -81,6 +81,20 @@ def test_report_generation_and_round(glm_for_exercises):
     assert status["dativ_akkusativ"][0] == "resolved"        # 3 correct in a row
     assert status["präposition"] == ("active", 1)            # right, wrong (reset), right
     assert len(judge_calls(glm_for_exercises)) == 1          # only the wrong answer needed the model
+
+
+def test_patterns_paragraph_has_no_markdown(fake_glm):
+    fake_glm.text = lambda system, user: "You mix up **case** and *gender*. Focus on **mit**."
+    conn = db.connect(":memory:")
+    session_id = db.start_session(conn)
+    db.log_mistake(conn, session_id, "dativ_akkusativ", "mit der Auto", "mit dem Auto")
+    text = report.build_report(conn, session_id)
+    assert "PATTERNS\n  You mix up case and gender. Focus on mit." in text
+
+
+def test_patterns_prompt_forbids_markdown():
+    prompt = " ".join(report.SUMMARY_SYSTEM.split())
+    assert "plain sentences only: no markdown, no asterisks, no bold text, no lists" in prompt
 
 
 def test_typo_does_not_reset_streak(glm_for_exercises):

@@ -30,7 +30,7 @@ def make(fake_glm):
             if system.startswith("You write"):
                 return {"exercises": [dict(c) for c in candidates]}
             if system.startswith("You solve"):
-                return {"answer": answers[user.split("Exercise: ", 1)[1]]}
+                return {"answer": answers[user.split("Exercise: ", 1)[1]], "other_valid_answer": None}
             raise AssertionError("the judge must not be called here")
 
         fake_glm.json = json
@@ -135,6 +135,54 @@ def test_capitalisation_and_end_punctuation_are_graded_correct_without_the_judge
     assert exercises.grade(fill_in("___ Mann gibt der Frau das Buch.", "Der"), "der", "artikel_genus") == (True, "")
 
 
+# ---- Ambiguous exercises: the solver names a second valid answer ----
+
+BOSS = correct("Während der Chef im Urlaub ist, erledigen seine Assistentin alle dringenden Termine.",
+               "Während der Chef im Urlaub ist, erledigt seine Assistentin alle dringenden Termine.")
+BUS = fill_in("Ich fahre heute mit ___ Bus.", "dem")
+
+
+@pytest.fixture
+def kept_if_solver_adds(fake_glm):
+    """kept_if_solver_adds(ex, extra): is ex kept if the solver finds the reference answer
+    and its reply also has these extra fields?"""
+    def run(ex, extra):
+        fake_glm.json = lambda system, user, model=None, effort=None: (
+            {"exercises": [dict(ex)]} if system.startswith("You write") else {"answer": ex["answer"], **extra})
+        conn = db.connect(":memory:")
+        db.log_mistake(conn, db.start_session(conn), "verbkonjugation", "a", "b")
+        made = exercises.generate(conn, "verbkonjugation")
+        assert len(fake_glm.json_calls) == 2            # one to generate, one self-check, no extra call
+        return len(made) == 1
+    return run
+
+
+@pytest.mark.parametrize("ex, other", [
+    (BOSS, "Während der Chef im Urlaub ist, erledigen seine Assistentinnen alle dringenden Termine."),
+    (BUS, "einem"),
+    (BUS, "den"),       # one letter apart is a different answer, not a typo
+])
+def test_exercise_with_a_second_valid_answer_is_dropped(kept_if_solver_adds, ex, other):
+    assert not kept_if_solver_adds(ex, {"other_valid_answer": other})
+
+
+@pytest.mark.parametrize("extra", [
+    {"other_valid_answer": None}, {}, {"other_valid_answer": ""},
+    {"other_valid_answer": "null"}, {"other_valid_answer": "None"},
+])
+def test_exercise_without_a_second_answer_is_kept(kept_if_solver_adds, extra):
+    assert kept_if_solver_adds(BOSS, extra)
+
+
+@pytest.mark.parametrize("ex, other", [
+    (BUS, "Dem."),
+    (BOSS, BOSS["answer"].lower().replace(".", "!")),
+    (BOSS, BOSS["answer"].replace(",", "")),
+])
+def test_same_answer_in_other_case_or_punctuation_is_kept(kept_if_solver_adds, ex, other):
+    assert kept_if_solver_adds(ex, {"other_valid_answer": other})
+
+
 # ---- Grading: a correct_the_sentence answer must be the whole sentence ----
 
 RAIN = correct("Wann es regnet, bleibe ich lieber zu Hause und lese ein Buch.",
@@ -201,7 +249,7 @@ def test_next_category_gets_the_sentences_already_used(fake_glm):
         if system.startswith("You write"):
             category = "plural" if "Category: plural" in user else "wortwahl"
             return {"exercises": [fill_in(f"Der ___ Satz für {category}.", "neue")]}
-        return {"answer": "neue"}
+        return {"answer": "neue", "other_valid_answer": None}
 
     fake_glm.json = json
     conn = db.connect(":memory:")
@@ -239,6 +287,18 @@ def one_line(text):
 ])
 def test_generation_prompt_contains_the_rule(rule):
     assert rule in one_line(exercises.GENERATE_SYSTEM)
+
+
+@pytest.mark.parametrize("rule", [
+    "another word that fits the blank just as well",
+    "another way to fix the same mistake, with every other word unchanged",
+    '"erledigt seine Assistentin" or "erledigen seine Assistentinnen"',
+    "another order counts only if the sentence keeps its beginning",
+    "Never name a rewording, a synonym in another place, a typo or a spelling variant",
+    'Reply with JSON only: {"answer": "...", "other_valid_answer": "..." or null}',
+])
+def test_solver_prompt_contains_the_rule(rule):
+    assert rule in one_line(exercises.SOLVE_SYSTEM)
 
 
 def test_verbkonjugation_does_not_ask_for_participles():

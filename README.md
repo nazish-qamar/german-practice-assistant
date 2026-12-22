@@ -100,8 +100,11 @@ Before you see an exercise, plain code drops a candidate that:
   mistake is dropped. A missing full stop at the end does not count.
 
 Then a model solves the remaining exercises, two at a time, without seeing the answers, until
-3 have passed. If it disagrees with an answer, that exercise is dropped too. If fewer than 3
-exercises survive, you get only those.
+3 have passed. If it disagrees with an answer, that exercise is dropped too. The same
+call also asks for a second valid answer. If there is one, the exercise is ambiguous and is
+dropped: "erledigen seine Assistentin" can become "erledigt seine Assistentin" or "erledigen
+seine Assistentinnen". This finds only what the model notices. If fewer than 3 exercises
+survive, you get only those.
 
 When grading, capitalisation and the full stop at the end never decide whether you were
 right. Small typos unrelated to the practised rule also count as correct. For "correct the

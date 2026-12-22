@@ -3,9 +3,10 @@
 Flow: for the top open problems on the checklist, GLM writes new exercises. Each one tests the
 same rule as one of your logged mistakes ("based_on"), at your level. Every exercise is
 double-checked: GLM solves it WITHOUT seeing the reference answer, and the exercise is
-dropped if the two answers disagree. You type answers. An exact match with the reference is
-correct without asking a model; otherwise GLM judges, because German often has several valid
-answers. Each graded answer updates the streak (see db.py).
+dropped if the two answers disagree or if GLM names a second valid answer. You type answers.
+An exact match with the reference is correct without asking a model; otherwise GLM judges,
+because the learner may still find another valid answer. Each graded answer updates the
+streak (see db.py).
 
 Before the self-check, plain code drops candidates that break the exercise rules (see _valid):
 a fill_in needs exactly one blank, no brackets in the prompt, a short answer that is not in
@@ -112,7 +113,17 @@ Reply with JSON only:
 SOLVE_SYSTEM = """You solve one German exercise.
 For fill_in, answer with only the missing word(s).
 For correct_the_sentence, answer with only the full corrected sentence.
-Reply with JSON only: {"answer": "..."}"""
+
+Then check whether the exercise has a second valid answer, and put it in "other_valid_answer":
+- For fill_in: another word that fits the blank just as well.
+- For correct_the_sentence: another way to fix the same mistake, with every other word unchanged.
+  Example: "Während der Chef im Urlaub ist, erledigen seine Assistentin alle dringenden Termine."
+  can become "erledigt seine Assistentin" or "erledigen seine Assistentinnen".
+- If the mistake is the word order, another order counts only if the sentence keeps its beginning.
+- Never name a rewording, a synonym in another place, a typo or a spelling variant.
+- If there is only one valid answer, use null.
+
+Reply with JSON only: {"answer": "...", "other_valid_answer": "..." or null}"""
 
 JUDGE_SYSTEM = """You grade one answer to a German exercise that practises one grammar category.
 Mark the answer correct if the learner applied that rule correctly. The reference answer is one
@@ -195,14 +206,23 @@ def _valid(ex: dict, category: str, mistakes: int) -> bool:
     return True
 
 
+def _other_answer(result: dict, answer: str) -> bool:
+    """True if the solver named a second valid answer. Only case and punctuation are ignored:
+    similar words must count as different, because "erledigt" and "erledigen" are two answers."""
+    other = _words(str(result.get("other_valid_answer") or ""))
+    return other not in ([], ["null"], ["none"], _words(answer))
+
+
 def _self_check(ex: dict) -> bool:
-    """GLM solves the exercise without seeing the reference. Disagreement = unreliable exercise.
+    """GLM solves the exercise without seeing the reference. Disagreement or a second valid
+    answer = unreliable exercise.
     If the check itself fails, the exercise is not used either."""
     try:
         result = glm.ask_json(SOLVE_SYSTEM, f"Exercise type: {ex['type']}\nExercise: {ex['prompt']}")
     except Exception:
         return False
-    return norm(str(result.get("answer", ""))) == norm(ex["answer"])
+    return (norm(str(result.get("answer", ""))) == norm(ex["answer"])
+            and not _other_answer(result, ex["answer"]))
 
 
 def _reliable(candidates: list[dict]) -> list[dict]:
