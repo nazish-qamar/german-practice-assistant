@@ -150,8 +150,8 @@ def kept_if_solver_adds(fake_glm):
         fake_glm.json = lambda system, user, model=None, effort=None: (
             {"exercises": [dict(ex)]} if system.startswith("You write") else {"answer": ex["answer"], **extra})
         conn = db.connect(":memory:")
-        db.log_mistake(conn, db.start_session(conn), "verbkonjugation", "a", "b")
-        made = exercises.generate(conn, "verbkonjugation")
+        db.log_mistake(conn, db.start_session(conn), "wortwahl", "a", "b")
+        made = exercises.generate(conn, "wortwahl")
         assert len(fake_glm.json_calls) == 2            # one to generate, one self-check, no extra call
         return len(made) == 1
     return run
@@ -217,23 +217,81 @@ def test_fill_in_answer_may_be_shorter_than_the_reference(judge):
     assert exercises.grade(ex, "für", "präposition") == (True, "ok")
 
 
+def test_full_sentence_for_a_fill_in_still_goes_to_the_judge(judge):
+    ex = fill_in("Ich fahre mit ___ Bus.", "dem")
+    assert exercises.grade(ex, "Ich fahre mit dem Bus.", "dativ_akkusativ") == (True, "ok")
+    assert len(judge.json_calls) == 1
+
+
+# ---- Verb blanks: the hint names the infinitive ----
+
+SPEAK = "Meine Kollegin ___ fließend Spanisch."
+
+
+@pytest.mark.parametrize("hint", ["Verb: sprechen", "Verb: sprechen, Präteritum", "Verb: sich unterhalten", "Verb: tun"])
+def test_verb_blank_with_an_infinitive_is_kept(make, hint):
+    assert kept(make, fill_in(SPEAK, "spricht", hint=hint), "verbkonjugation")
+
+
+@pytest.mark.parametrize("hint", ["", "Achte auf die Endung.", "Verb: sprach", "sprechen"])
+def test_verb_blank_without_an_infinitive_is_dropped(make, hint):
+    assert not kept(make, fill_in(SPEAK, "spricht", hint=hint), "verbkonjugation")
+
+
+def test_other_categories_and_types_need_no_infinitive(make):
+    assert kept(make, fill_in(SPEAK, "spricht", hint="Achte auf das Verb."), "wortwahl")
+    assert kept(make, correct("Meine Kollegin sprechen Spanisch.", "Meine Kollegin spricht Spanisch."), "verbkonjugation")
+
+
+def test_verb_blank_with_the_infinitive_as_answer_is_dropped(make):
+    assert not kept(make, fill_in("Wir ___ fließend Spanisch.", "sprechen", hint="Verb: sprechen"), "verbkonjugation")
+
+
+def test_solver_sees_only_verb_hints(make, fake_glm):
+    make([fill_in(SPEAK, "spricht", hint="Verb: sprechen"), fill_in("Ich fahre mit ___ Bus.", "dem", hint="Achte auf den Fall.")], "wortwahl")
+    first, second = sorted((user for system, user, *_ in fake_glm.json_calls if system.startswith("You solve")),
+                           key=lambda user: "Bus" in user)
+    assert "Hint: Verb: sprechen" in first
+    assert "Hint" not in second
+
+
+# ---- Word order: a comma belongs to its place, not to the word before it ----
+
+@pytest.mark.parametrize("wrong, answer", [
+    ("Obwohl er war sehr müde, ging er noch ins Fitnessstudio.", "Obwohl er sehr müde war, ging er noch ins Fitnessstudio."),
+    ("Weil ich habe keine Zeit, bleibe ich heute zu Hause.", "Weil ich keine Zeit habe, bleibe ich heute zu Hause."),
+])
+def test_verb_may_move_to_the_comma(make, wrong, answer):
+    assert kept(make, correct(wrong, answer), "wortstellung")
+
+
+def test_word_order_with_a_missing_comma_is_dropped(make):
+    assert not kept(make, correct("Obwohl er war sehr müde ging er noch ins Fitnessstudio.",
+                                  "Obwohl er sehr müde war, ging er noch ins Fitnessstudio."), "wortstellung")
+
+
+def test_comma_still_counts_in_other_categories(make):
+    assert not kept(make, correct("Er sind sehr müde aber er geht ins Kino.", "Er ist sehr müde, aber er geht ins Kino."), "verbkonjugation")
+
+
 # ---- Display ----
 
-def test_only_correct_the_sentence_asks_for_the_whole_sentence(make, fake_glm):
+def test_every_exercise_says_what_to_write(make, fake_glm):
     sentence, blank = correct("Ich helfe die Frau.", "Ich helfe der Frau."), fill_in("Ich fahre mit ___ Bus.", "dem")
     make([sentence, blank])                    # sets up the fake GLM with these two exercises
     conn = db.connect(":memory:")
     db.log_mistake(conn, db.start_session(conn), "dativ_akkusativ", "a", "b")
     out = []
     exercises.run_exercises(conn, input_fn=lambda prompt: "", print_fn=out.append)
-    place = next(i for i, line in enumerate(out) if sentence["prompt"] in line)
-    assert out[place + 1].strip() == "Schreibe den ganzen Satz neu."
-    assert sum("ganzen Satz" in line for line in out) == 1
+    for ex, note in [(sentence, "Schreibe den ganzen Satz neu."), (blank, "Schreibe nur das fehlende Wort.")]:
+        place = next(i for i, line in enumerate(out) if ex["prompt"] in line)
+        assert out[place + 1].strip() == note
+        assert sum(note in line for line in out) == 1
 
 
 @pytest.mark.parametrize("category", exercises.CATEGORY_HELP)
 def test_heading_is_only_the_category_name(make, category):
-    make([fill_in("Ich fahre mit ___ Bus.", "dem")], category)   # sets up the fake GLM
+    make([fill_in("Ich fahre mit ___ Bus.", "dem", hint="Verb: sein")], category)   # sets up the fake GLM
     conn = db.connect(":memory:")
     db.log_mistake(conn, db.start_session(conn), category, "a", "b")
     out = []
@@ -284,13 +342,19 @@ def one_line(text):
     "The hint is one short line in German, in the du-form",
     "must not list the possible answers",
     'Bad: "als/wenn/wann"',
+    'the hint must name the infinitive of the missing verb, because otherwise many verbs fit the blank. Example: "Verb: sprechen"',
+    'Add the tense if the sentence does not settle it: "Verb: sprechen, Präteritum"',
+    "The answer must differ from the infinitive",
+    "Never write such an exercise without the infinitive in the hint",
+    "If the blank is haben or sein in perfekt_partizip, do not name the infinitive",
 ])
 def test_generation_prompt_contains_the_rule(rule):
     assert rule in one_line(exercises.GENERATE_SYSTEM)
 
 
 @pytest.mark.parametrize("rule", [
-    "another word that fits the blank just as well",
+    "another word that fits the blank just as well, and also the hint if there is one",
+    "If there is a hint, your answer must fit it",
     "another way to fix the same mistake, with every other word unchanged",
     '"erledigt seine Assistentin" or "erledigen seine Assistentinnen"',
     "another order counts only if the sentence keeps its beginning",

@@ -35,7 +35,7 @@ installs them the first time you use `--extra audio`, as in the command under
 | `ZAI_TAGGER_MODEL_2` | `glm-5.2` | Optional. Model B, the second opinion on every sentence |
 | `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models, so not by the default chat model. The tagger always uses `high` |
 | `GERMAN_LEVEL` | `B2` | CEFR level (A1 to C1) for the conversation and the exercises |
-| `GERMAN_DEBUG` | (not set) | `1` shows why exercise candidates were dropped, see [below](#how-exercises-are-checked) |
+| `GERMAN_DEBUG` | (not set) | `1` shows why exercise candidates were dropped, `2` also lists them, see [below](#how-exercises-are-checked) |
 | `GERMAN_VOICE` | `de-DE-KatjaNeural` | The tutor's voice in audio mode (an edge-tts voice name, e.g. `de-DE-ConradNeural`) |
 
 In PowerShell, for the current window only:
@@ -99,10 +99,12 @@ Before you see an exercise, plain code drops a candidate that:
 - is too short for your level: fewer than 3 (A1), 5 (A2), 6 (B1), 9 (B2) or 10 (C1) words.
 - **fill_in:** has no blank or more than one blank (`___`), has brackets in the sentence
   (where answers used to leak, e.g. `(zu + dem)`), has an answer longer than 3 words, or
-  gives the answer away in the hint.
+  gives the answer away in the hint. For `verbkonjugation` the hint must name the infinitive
+  (`Verb: sprechen`), because otherwise many verbs fit the blank.
 - **correct the sentence:** differs from its answer in more than one place, or in more than
   3 words (5 for word order). So a sentence with an extra spelling, capitalisation or comma
-  mistake is dropped. A missing full stop at the end does not count.
+  mistake is dropped. A missing full stop at the end does not count. For word order, a verb may
+  move next to a comma, but the punctuation inside the sentence must stay the same.
 
 Then a model solves the remaining exercises, two at a time, without seeing the answers, until
 3 have passed. If it disagrees with an answer, that exercise is dropped too. The same
@@ -115,15 +117,19 @@ To see why you got fewer than 3, set `$env:GERMAN_DEBUG = "1"`. Each category th
 for example:
 
 ```
-(7 Kandidaten, 1 behalten: 2 zu kurz, 1 ungültig, 2 Selbsttest abweichend, 1 mehrdeutig)
+(7 Kandidaten, 1 behalten: 2 zu kurz, 1 ungültig [1 ohne based_on], 2 Selbsttest abweichend, 1 mehrdeutig)
 ```
+
+With `$env:GERMAN_DEBUG = "2"`, every dropped candidate is listed too: type, sentence, reference
+answer and the exact reason, including what the model answered in the self-check. This shows
+solutions, so use it only to look for problems.
 
 Every candidate is counted once, for the first problem found:
 
 | Group | Meaning |
 |---|---|
 | zu kurz | too few words for your level |
-| ungültig | breaks another rule from the list above |
+| ungültig | breaks another rule from the list above. The brackets say which one |
 | Selbsttest abweichend | the model solved it with a different answer |
 | mehrdeutig | the model found a second valid answer |
 | Selbsttest fehlgeschlagen | the check itself failed, for example a network error |

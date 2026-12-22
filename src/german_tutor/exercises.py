@@ -14,6 +14,7 @@ the hint; a correct_the_sentence must differ from its answer in one single place
 short for the level and exercises without a valid "based_on" are dropped too.
 
 With GERMAN_DEBUG=1, one line per category shows why candidates were dropped (see _diagnosis).
+With GERMAN_DEBUG=2, every dropped candidate is listed too.
 """
 import difflib
 import os
@@ -34,12 +35,14 @@ MAX_CHANGED_WORDS = 3                           # correct_the_sentence: size of 
 MAX_CHANGED_WORDS_WORD_ORDER = 5                # ... for wortstellung, where words move
 MIN_WORDS = {"A1": 3, "A2": 5, "B1": 6, "B2": 9, "C1": 10}  # shortest sentence per level (a blank is one word)
 BLANK = re.compile(r"_{3,}")                    # a blank is three or more underscores
+VERB_HINT = re.compile(r"Verb: (sich )?[a-zäöüß]+n\b", re.IGNORECASE)  # "Verb: sprechen": infinitives end in -n
 
 # Why a candidate was not used. Each one is counted once, in the group of its first fault.
 DROP_REASONS = ["zu kurz", "ungültig", "Selbsttest abweichend", "mehrdeutig",
                 "Selbsttest fehlgeschlagen", "nicht geprüft"]
 
 WHOLE_SENTENCE_NOTE = "Schreibe den ganzen Satz neu."
+MISSING_WORD_NOTE = "Schreibe nur das fehlende Wort."
 
 # For the prompts and the judge. Never shown to the learner: it can give answers away (zum, zur).
 CATEGORY_HELP = {
@@ -74,7 +77,7 @@ CATEGORY_FOCUS = {
 }
 
 # German word order is often free, so these exercises need patterns with only one valid order.
-# The verb may jump over 4 words, because _one_change allows a changed stretch of 5 words.
+# The verb may jump over 4 words, because _change_fault allows a changed stretch of 5 words.
 WORD_ORDER_RULES = f"""
 Rules for wortstellung (they win over the learner's own mistakes and over "mix them"):
 - Use only the type correct_the_sentence, never fill_in.
@@ -128,6 +131,13 @@ Strict rules:
 - The hint is one short line in German, in the du-form. It points to the rule in general terms.
   It must not contain the answer or any form of it, and must not list the possible answers.
   Good: "Überlege, ob das einmal oder immer wieder passiert." Bad: "als/wenn/wann".
+- Exception: in a fill_in where the blank is a conjugated verb, the hint must name the infinitive
+  of the missing verb, because otherwise many verbs fit the blank. Example: "Verb: sprechen".
+  Add the tense if the sentence does not settle it: "Verb: sprechen, Präteritum".
+  The answer must differ from the infinitive (not "wir sprechen"). Never write such an exercise
+  without the infinitive in the hint.
+- If the blank is haben or sein in perfekt_partizip, do not name the infinitive: it would give
+  the answer away.
 - There must be exactly one correct answer. Never write an exercise with two plausible correct
   answers, such as "hat" and "hatte". Rewrite the sentence until only one fits.
 - Apart from the blank or the one planted mistake, the sentence must be natural, correct German.
@@ -136,12 +146,12 @@ Reply with JSON only:
 {{"exercises": [{{"type": "fill_in", "prompt": "...", "answer": "...", "hint": "...", "based_on": 1}}]}}"""
 
 SOLVE_SYSTEM = """You solve one German exercise.
-For fill_in, answer with only the missing word(s).
+For fill_in, answer with only the missing word(s). If there is a hint, your answer must fit it.
 For correct_the_sentence, answer with only the full corrected sentence. Fix it with the
 smallest possible change and keep the first element of the sentence where it is.
 
 Then check whether the exercise has a second valid answer, and put it in "other_valid_answer":
-- For fill_in: another word that fits the blank just as well.
+- For fill_in: another word that fits the blank just as well, and also the hint if there is one.
 - For correct_the_sentence: another way to fix the same mistake, with every other word unchanged.
   Example: "Während der Chef im Urlaub ist, erledigen seine Assistentin alle dringenden Termine."
   can become "erledigt seine Assistentin" or "erledigen seine Assistentinnen".
@@ -183,54 +193,71 @@ def _tokens(sentence: str) -> list[str]:
     return sentence.strip(" .,!?;:").split()
 
 
-def _one_change(wrong: str, answer: str, category: str) -> bool:
-    """The wrong sentence and the answer must differ in one single, small place."""
+def _punctuation(sentence: str) -> list[str]:
+    """The punctuation inside the sentence, in order. End punctuation is ignored."""
+    return re.findall(r"[.,!?;:]", sentence.strip(" .,!?;:"))
+
+
+def _change_fault(wrong: str, answer: str, category: str) -> str:
+    """The wrong sentence and the answer must differ in one single, small place.
+    Returns what is wrong with the change ("" = it is fine)."""
     a, b = _tokens(wrong), _tokens(answer)
+    if category == "wortstellung":
+        # a comma belongs to its place, not to the word before it: without this, moving a verb
+        # to the comma ("war sehr müde," -> "sehr müde war,") would look like two changed words
+        if _punctuation(wrong) != _punctuation(answer):
+            return "mehr als eine Änderung"
+        a, b = [w.strip(".,!?;:") for w in a], [w.strip(".,!?;:") for w in b]
     changes = [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
                if op[0] != "equal"]
     if not changes:
-        return False
+        return "nichts zu korrigieren"
     if category == "wortstellung":
         # a moved word is a deletion plus an insertion, so look at the whole changed stretch:
         # it must hold the same words in a new order
         moved_a = a[changes[0][1]:changes[-1][2]]
         moved_b = b[changes[0][3]:changes[-1][4]]
-        return (sorted(w.lower() for w in moved_a) == sorted(w.lower() for w in moved_b)
-                and len(moved_a) <= MAX_CHANGED_WORDS_WORD_ORDER)
+        if sorted(w.lower() for w in moved_a) != sorted(w.lower() for w in moved_b):
+            return "andere Wörter"
+        return "Änderung zu groß" if len(moved_a) > MAX_CHANGED_WORDS_WORD_ORDER else ""
     if len(changes) != 1:
-        return False                                  # two or more separate mistakes
+        return "mehr als eine Änderung"
     _, i1, i2, j1, j2 = changes[0]
-    return max(i2 - i1, j2 - j1) <= MAX_CHANGED_WORDS
+    return "Änderung zu groß" if max(i2 - i1, j2 - j1) > MAX_CHANGED_WORDS else ""
 
 
-def _fault(ex: dict, category: str, mistakes: int) -> str:
-    """Why plain code drops this candidate ("" = it is fine). The first fault found counts.
-    mistakes: how many of the learner's mistakes were in the prompt (numbered from 1)."""
+def _fault(ex: dict, category: str, mistakes: int) -> tuple[str, str] | None:
+    """Why plain code drops this candidate: (group, detail), or None if it is fine. The first
+    fault found counts. mistakes: how many of the learner's mistakes were in the prompt."""
     if not (isinstance(ex.get("prompt"), str) and isinstance(ex.get("answer"), str)):
-        return "ungültig"
+        return "ungültig", "unvollständig"
     if not ex["prompt"].strip() or not ex["answer"].strip():
-        return "ungültig"
+        return "ungültig", "unvollständig"
     if str(ex.get("based_on")) not in [str(n) for n in range(1, mistakes + 1)]:
-        return "ungültig"                             # not linked to one of your mistakes
-    if len(_words(ex["prompt"])) < MIN_WORDS.get(LEVEL, MIN_WORDS["B2"]):
-        return "zu kurz"                              # too short for the level
+        return "ungültig", "ohne based_on"            # not linked to one of your mistakes
+    length, minimum = len(_words(ex["prompt"])), MIN_WORDS.get(LEVEL, MIN_WORDS["B2"])
+    if length < minimum:
+        return "zu kurz", f"{length} Wörter, Minimum {minimum}"
     ex.setdefault("hint", "")
     ex["type"] = ex.get("type") if ex.get("type") in ("fill_in", "correct_the_sentence") else "fill_in"
     if ex["type"] == "fill_in":
         if len(BLANK.findall(ex["prompt"])) != 1:
-            return "ungültig"                         # no blank, or more than one
+            return "ungültig", "nicht genau eine Lücke"
         if re.search(r"[()\[\]{}]", ex["prompt"]):
-            return "ungültig"                         # brackets are where answers leak, e.g. (zu + dem)
+            return "ungültig", "Klammern im Satz"     # where answers leak, e.g. (zu + dem)
         if len(_words(ex["answer"])) > MAX_ANSWER_WORDS:
-            return "ungültig"
+            return "ungültig", "Antwort zu lang"
         if _contains(_words(ex["hint"]), _words(ex["answer"])):
-            return "ungültig"                         # the hint gives the answer away
+            return "ungültig", "Antwort im Hinweis"
+        if category == "verbkonjugation" and not VERB_HINT.match(ex["hint"].strip()):
+            return "ungültig", "kein Infinitiv im Hinweis"   # many verbs would fit the blank
     if ex["type"] == "correct_the_sentence":
         if norm(ex["prompt"]) == norm(ex["answer"]):
-            return "ungültig"                         # nothing to correct
-        if not _one_change(ex["prompt"], ex["answer"], category):
-            return "ungültig"                         # more than one mistake, or too big a change
-    return ""
+            return "ungültig", "nichts zu korrigieren"
+        fault = _change_fault(ex["prompt"], ex["answer"], category)
+        if fault:
+            return "ungültig", fault
+    return None
 
 
 def _other_answer(result: dict, answer: str) -> bool:
@@ -240,25 +267,27 @@ def _other_answer(result: dict, answer: str) -> bool:
     return other not in ([], ["null"], ["none"], _words(answer))
 
 
-def _self_check(ex: dict) -> str:
+def _self_check(ex: dict) -> tuple[str, str] | None:
     """GLM solves the exercise without seeing the reference. Returns why the exercise is
-    unreliable: the solver disagrees, names a second valid answer, or the check itself failed.
-    Returns "" if the exercise is fine."""
+    unreliable, as (group, detail): the solver disagrees, names a second valid answer, or the
+    check itself failed. Returns None if the exercise is fine."""
+    # The infinitive is part of the exercise, so the solver gets it. Other hints stay hidden.
+    hint = f"Hint: {ex['hint']}\n" if ex["type"] == "fill_in" and VERB_HINT.match(ex["hint"].strip()) else ""
     try:
-        result = glm.ask_json(SOLVE_SYSTEM, f"Exercise type: {ex['type']}\nExercise: {ex['prompt']}")
-    except Exception:
-        return "Selbsttest fehlgeschlagen"
+        result = glm.ask_json(SOLVE_SYSTEM, f"Exercise type: {ex['type']}\n{hint}Exercise: {ex['prompt']}")
+    except Exception as e:
+        return "Selbsttest fehlgeschlagen", str(e)
     if norm(str(result.get("answer", ""))) != norm(ex["answer"]):
-        return "Selbsttest abweichend"
+        return "Selbsttest abweichend", f"Solver: {result.get('answer', '')}"
     if _other_answer(result, ex["answer"]):
-        return "mehrdeutig"
-    return ""
+        return "mehrdeutig", f"auch: {result['other_valid_answer']}"
+    return None
 
 
-def _reliable(candidates: list[dict], dropped: Counter) -> list[dict]:
+def _reliable(candidates: list[dict], dropped: list[tuple]) -> list[dict]:
     """Self-check the candidates in order, two at a time, until EXERCISES_PER_CATEGORY passed.
     Never starts more checks than exercises still needed, so no paid call is wasted.
-    Counts in dropped why the other candidates were not used."""
+    Adds the other candidates to dropped, as (exercise, group, detail)."""
     passed = []
     with ThreadPoolExecutor(max_workers=SELF_CHECK_THREADS) as pool:
         while candidates and len(passed) < EXERCISES_PER_CATEGORY:
@@ -266,15 +295,31 @@ def _reliable(candidates: list[dict], dropped: Counter) -> list[dict]:
             batch, candidates = candidates[:size], candidates[size:]
             faults = list(pool.map(_self_check, batch))   # same order as batch
             passed += [ex for ex, fault in zip(batch, faults) if not fault]
-            dropped.update(fault for fault in faults if fault)
-    dropped["nicht geprüft"] += len(candidates)       # not needed any more
+            dropped += [(ex, *fault) for ex, fault in zip(batch, faults) if fault]
+    dropped += [(ex, "nicht geprüft", "") for ex in candidates]   # not needed any more
     return passed
 
 
-def _diagnosis(total: int, kept: int, dropped: Counter) -> str:
-    """For example "(7 Kandidaten, 3 behalten: 1 zu kurz, 3 nicht geprüft)"."""
-    reasons = ", ".join(f"{dropped[r]} {r}" for r in DROP_REASONS if dropped[r])
-    return f"({total} Kandidaten, {kept} behalten{': ' + reasons if reasons else ''})"
+def _diagnosis(total: int, kept: int, dropped: list[tuple]) -> str:
+    """For example "(7 Kandidaten, 3 behalten: 1 zu kurz, 2 ungültig [2 Antwort zu lang], 1 nicht geprüft)"."""
+    groups = Counter(group for _, group, _ in dropped)
+    details = Counter(detail for _, group, detail in dropped if group == "ungültig")
+    parts = []
+    for group in DROP_REASONS:
+        if groups[group]:
+            part = f"{groups[group]} {group}"
+            if group == "ungültig":
+                part += " [" + ", ".join(f"{n} {detail}" for detail, n in details.most_common()) + "]"
+            parts.append(part)
+    return f"({total} Kandidaten, {kept} behalten{': ' + ', '.join(parts) if parts else ''})"
+
+
+def _dropped_list(dropped: list[tuple]) -> str:
+    """One line per dropped candidate: type, sentence, reference answer and exact reason.
+    Candidates that were never checked are left out: nothing was wrong with them."""
+    return "\n".join(f"  - [{ex.get('type')}] {ex.get('prompt')} | Referenz: {ex.get('answer')} | "
+                     f"{group}{': ' + detail if detail else ''}"
+                     for ex, group, detail in dropped if group != "nicht geprüft")
 
 
 def _level_rules(category: str) -> str:
@@ -297,7 +342,7 @@ Rules for level {LEVEL}:
 
 def generate(conn, category: str, used: list[str] | None = None, print_fn=print) -> list[dict]:
     """used: exercise sentences from earlier in this round, so the new ones can differ.
-    With GERMAN_DEBUG=1, prints one line that says why candidates were dropped."""
+    GERMAN_DEBUG=1 prints one line that says why candidates were dropped, 2 also lists them."""
     own = db.examples_for(conn, category, limit=5)
     own_text = "\n".join(f"{n}. {r['wrong'] or '(missing word)'} -> {r['correct'] or '(delete)'}"
                          + (f" ({r['explanation']})" if r["explanation"] else "")
@@ -313,10 +358,13 @@ def generate(conn, category: str, used: list[str] | None = None, print_fn=print)
     data = glm.ask_json(GENERATE_SYSTEM, user, temperature=0.7)
     candidates = data.get("exercises", [])
     faults = [_fault(ex, category, len(own)) for ex in candidates]
-    dropped = Counter(fault for fault in faults if fault)
+    dropped = [(ex, *fault) for ex, fault in zip(candidates, faults) if fault]
     exercises = _reliable([ex for ex, fault in zip(candidates, faults) if not fault], dropped)
-    if os.environ.get("GERMAN_DEBUG") == "1":
+    debug = os.environ.get("GERMAN_DEBUG")
+    if debug in ("1", "2"):
         print_fn("\n" + _diagnosis(len(candidates), len(exercises), dropped))
+    if debug == "2" and _dropped_list(dropped):
+        print_fn(_dropped_list(dropped))
     return exercises
 
 
@@ -363,8 +411,7 @@ def run_exercises(conn, input_fn=input, print_fn=print) -> None:
         print_fn(f"\n=== {category} ===")
         for i, ex in enumerate(exercises, 1):
             print_fn(f"\n{i}. [{ex['type']}] {ex['prompt']}")
-            if ex["type"] == "correct_the_sentence":
-                print_fn(f"   {WHOLE_SENTENCE_NOTE}")
+            print_fn(f"   {WHOLE_SENTENCE_NOTE if ex['type'] == 'correct_the_sentence' else MISSING_WORD_NOTE}")
             if ex["hint"]:
                 print_fn(f"   Hint: {ex['hint']}")
             answer = input_fn("   Your answer: ").strip()
