@@ -5,11 +5,16 @@ description = "Practise spoken and written German: conversation, mistake log, re
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
+    "openai>=3.73.0",
+]
+
+[project.optional-dependencies]
+# librosa is only used by feasibility-tests/whisper_test.py
+audio = [
     "edge-tts>=7.4.2",
     "faster-whisper>=1.2.1",
     "librosa>=1.0.1",
     "numpy>=2.5.5",
-    "openai>=3.73.0",
     "pygame>=2.6.1",
     "sounddevice>=0.5.6",
 ]

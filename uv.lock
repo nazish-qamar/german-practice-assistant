@@ -607,11 +607,15 @@ name = "german-tutor"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "openai" },
+]
+
+[package.optional-dependencies]
+audio = [
     { name = "edge-tts" },
     { name = "faster-whisper" },
     { name = "librosa" },
     { name = "numpy" },
-    { name = "openai" },
     { name = "pygame" },
     { name = "sounddevice" },
 ]
@@ -623,14 +627,15 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "edge-tts", specifier = ">=7.4.2" },
-    { name = "faster-whisper", specifier = ">=1.2.1" },
-    { name = "librosa", specifier = ">=1.0.1" },
-    { name = "numpy", specifier = ">=2.5.5" },
+    { name = "edge-tts", marker = "extra == 'audio'", specifier = ">=7.4.2" },
+    { name = "faster-whisper", marker = "extra == 'audio'", specifier = ">=1.2.1" },
+    { name = "librosa", marker = "extra == 'audio'", specifier = ">=1.0.1" },
+    { name = "numpy", marker = "extra == 'audio'", specifier = ">=2.5.5" },
     { name = "openai", specifier = ">=3.73.0" },
-    { name = "pygame", specifier = ">=2.6.1" },
-    { name = "sounddevice", specifier = ">=0.5.6" },
+    { name = "pygame", marker = "extra == 'audio'", specifier = ">=2.6.1" },
+    { name = "sounddevice", marker = "extra == 'audio'", specifier = ">=0.5.6" },
 ]
+provides-extras = ["audio"]
 
 [package.metadata.requires-dev]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]

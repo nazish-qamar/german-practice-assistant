@@ -1,7 +1,7 @@
 # German practice assistant
 
-A personal tool for practising German. You have a conversation with a tutor (text now,
-audio later). While you talk, every sentence you write is checked for grammar mistakes in
+A personal tool for practising German. You have a conversation with a tutor, by typing
+or by speaking (`--audio`). While you talk, every sentence you say or write is checked for grammar mistakes in
 the background, and the mistakes are stored in a local SQLite database (`fehlerlog.db`).
 
 At the end of a session you get a report of your mistakes, and you can do written
@@ -19,6 +19,11 @@ You need [uv](https://docs.astral.sh/uv/). In the project folder:
 uv sync
 ```
 
+This is enough for text mode. Speaking and listening need the optional `audio` packages. uv
+installs them the first time you use `--extra audio`, as in the command under
+[Audio mode](#audio-mode). A plain `uv sync` removes them again, and the next
+`--extra audio` brings them back.
+
 ## Settings (environment variables)
 
 | Variable | Default | Meaning |
@@ -30,6 +35,7 @@ uv sync
 | `ZAI_TAGGER_MODEL_2` | `glm-5.2` | Optional. Model B, the second opinion on every sentence |
 | `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models |
 | `GERMAN_LEVEL` | `B2` | CEFR level (A1 to C1) for the conversation and the exercises |
+| `GERMAN_VOICE` | `de-DE-KatjaNeural` | The tutor's voice in audio mode (an edge-tts voice name, e.g. `de-DE-ConradNeural`) |
 
 In PowerShell, for the current window only:
 
@@ -92,6 +98,25 @@ uv run german-tutor --db anderer.db      # use a different database file
 Type `/ende` to finish the conversation. You then get the report and can choose to do
 exercises. In the exercises, `/ende` stops the round and an empty answer skips one exercise.
 
+### Audio mode
+
+```powershell
+uv run --extra audio german-tutor --audio
+```
+
+1. Press Enter, speak, and press Enter again to stop. Or type text or `/ende` instead.
+2. You see `Verstanden: ...`. Press Enter to send it, `r` to record again, or type the
+   text you want to send instead.
+3. The tutor's reply is printed and spoken. Ctrl+C skips the voice.
+
+Check the `Verstanden` line before you send it: speech recognition sometimes mishears a word or
+smooths over a grammar mistake, and only the text you send is checked for mistakes.
+
+The first recording takes longer because the speech model (Whisper `small`) is loaded, and
+downloaded once if you do not have it yet. If the audio packages are missing, the session
+runs in text mode. If the microphone fails, you type from then on. If the voice fails, you
+only read the replies. The report and the exercises are always text.
+
 ## Tests
 
 ```powershell
@@ -106,6 +131,7 @@ API key and no internet connection are needed.
 ```
 src/german_tutor/
     cli.py         the session: chat loop, background tagging, report, exercises
+    audio.py       microphone, local speech-to-text, the tutor's voice (optional)
     glm.py         the only module that calls Z.AI
     tagger.py      the tagger prompt, the fixed category list and the entry checks
     db.py          SQLite storage and all checklist rules
@@ -118,11 +144,15 @@ feasibility-tests/ manual experiments against real services and hardware
 The scripts in `feasibility-tests/` (`chat_test.py`, `tagger_test.py`, `tts_test.py`,
 `mic_test.py`, `whisper_test.py`) call real services or use the microphone, and some of
 them cost money. Run them by hand from that folder, for example `uv run tagger_test.py`.
+The audio ones need the audio packages: `uv run --extra audio mic_test.py`.
 
 ## Privacy
 
-- Only text is sent to Z.AI: your typed sentences and the conversation.
+- Only text is sent to Z.AI: your sentences (typed or transcribed) and the conversation.
 - The mistake database stays on your computer and is never committed.
-- Planned audio mode: your voice will be transcribed locally (faster-whisper). It will
-  never leave the computer and never be written to disk. Only the tutor's reply text will
-  go to the text-to-speech service.
+- Audio mode: your voice is transcribed on your computer (faster-whisper). The recording
+  exists only in memory. It is never written to disk and never sent anywhere.
+- Only the tutor's reply text goes to the text-to-speech service (edge-tts, Microsoft).
+  A reply can repeat things you said. Error messages are not sent.
+- The Whisper model comes from Hugging Face. Loading it may contact that site to check the
+  model files. No audio or text of yours is sent there.
