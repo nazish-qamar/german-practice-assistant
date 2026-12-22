@@ -1,4 +1,5 @@
-"""The diagnosis line (GERMAN_DEBUG=1) and "Correct." in the feedback, with the fake GLM."""
+"""The diagnosis line (GERMAN_DEBUG=1), and "Correct." and "Referenz:" in the feedback, with the
+fake GLM."""
 import re
 
 import pytest
@@ -103,8 +104,8 @@ def test_line_is_shown_in_a_round_even_if_nothing_was_kept(lines, fake_glm):
 
 # ---- "Correct." only once ----
 
-def feedback_line(fake_glm, monkeypatch, note, correct=True):
-    """What the learner sees after an answer that the judge had to grade."""
+def round_output(fake_glm, monkeypatch, note, correct=True, answer="wen"):
+    """Everything the learner sees in a round with one exercise (reference answer: wenn)."""
     def json(system, user, model=None, effort=None):
         if system.startswith("You write"):
             return {"exercises": [GOOD]}
@@ -117,8 +118,13 @@ def feedback_line(fake_glm, monkeypatch, note, correct=True):
     conn = db.connect(":memory:")
     db.log_mistake(conn, db.start_session(conn), "wortwahl", "wann", "wenn")
     out = []
-    exercises.run_exercises(conn, input_fn=lambda prompt: "wen", print_fn=out.append)
-    return next(line.strip() for line in out if line.strip().startswith(("Correct", "Not quite")))
+    exercises.run_exercises(conn, input_fn=lambda prompt: answer, print_fn=out.append)
+    return [line.strip() for line in out]
+
+
+def feedback_line(fake_glm, monkeypatch, note, correct=True):
+    lines = round_output(fake_glm, monkeypatch, note, correct)
+    return next(line for line in lines if line.startswith(("Correct", "Not quite")))
 
 
 @pytest.mark.parametrize("note, shown", [
@@ -135,3 +141,23 @@ def test_correct_appears_only_once(fake_glm, monkeypatch, note, shown):
 
 def test_feedback_for_a_wrong_answer_is_unchanged(fake_glm, monkeypatch):
     assert feedback_line(fake_glm, monkeypatch, "Correct. No, wrong.", correct=False) == "Not quite. Correct. No, wrong."
+
+
+# ---- "Referenz:" after an accepted answer that differs from the reference ----
+
+def test_reference_is_shown_after_an_accepted_different_answer(fake_glm, monkeypatch):
+    lines = round_output(fake_glm, monkeypatch, "", answer="sobald")
+    assert lines[lines.index("Correct.") + 1] == "Referenz: wenn"
+
+
+@pytest.mark.parametrize("answer", ["wenn", "Wenn", "wenn."])
+def test_reference_is_not_shown_for_the_same_answer(fake_glm, monkeypatch, answer):
+    lines = round_output(fake_glm, monkeypatch, "", answer=answer)
+    assert "Correct." in lines
+    assert not any("Referenz" in line for line in lines)
+
+
+def test_wrong_answer_shows_only_the_answer_line(fake_glm, monkeypatch):
+    lines = round_output(fake_glm, monkeypatch, "", correct=False, answer="wann")
+    assert "Answer: wenn" in lines
+    assert not any("Referenz" in line for line in lines)

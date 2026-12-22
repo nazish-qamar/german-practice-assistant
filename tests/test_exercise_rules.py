@@ -301,6 +301,51 @@ def test_solver_prompt_contains_the_rule(rule):
     assert rule in one_line(exercises.SOLVE_SYSTEM)
 
 
+def test_solver_prompt_asks_for_the_smallest_change():
+    prompt = one_line(exercises.SOLVE_SYSTEM)
+    assert ("Fix it with the smallest possible change and keep the first element of the "
+            "sentence where it is.") in prompt
+    assert 'put it in "other_valid_answer"' in prompt          # a different valid fix is still reported
+
+
+def generation_message(make, fake_glm, category):
+    """The user message of the generation call for this category."""
+    make([], category)
+    return one_line(next(user for system, user, *_ in fake_glm.json_calls if system.startswith("You write")))
+
+
+@pytest.mark.parametrize("rule", [
+    "Use only the type correct_the_sentence, never fill_in.",
+    "Exactly ONE word order may be valid",
+    "the verb at the end of a subordinate clause (weil, dass, obwohl, wenn, relative clauses)",
+    "the verb in second position after a fronted element in a main clause",
+    "the verb brace: the participle (Perfekt) or the infinitive (modal verb) at the end",
+    "may jump only over an object, never over a prepositional phrase",
+    "the verb directly after deshalb or trotzdem",
+    "Forbidden: exercises about the free position of adverbs, time words and objects in the middle",
+    "at most 4 words away from its correct position",
+    "they win over the learner's own mistakes",
+])
+def test_word_order_prompt_contains_the_rule(make, fake_glm, rule):
+    assert rule in generation_message(make, fake_glm, "wortstellung")
+
+
+def test_other_categories_do_not_get_the_word_order_rules(make, fake_glm):
+    assert "Rules for wortstellung" not in generation_message(make, fake_glm, "wortwahl")
+
+
+def test_word_order_focus_has_no_infinitivgruppen():
+    assert "Infinitivgruppen" not in exercises.CATEGORY_FOCUS["wortstellung"]
+
+
+def test_verb_may_be_four_words_away_but_not_five(make):
+    # the number in the prompt must match what the code check accepts
+    assert kept(make, correct("Ich bleibe hier, weil ich habe heute wirklich keine Zeit.",
+                              "Ich bleibe hier, weil ich heute wirklich keine Zeit habe."), "wortstellung")
+    assert not kept(make, correct("Ich bleibe hier, weil ich habe heute Abend wirklich keine Zeit.",
+                                  "Ich bleibe hier, weil ich heute Abend wirklich keine Zeit habe."), "wortstellung")
+
+
 def test_verbkonjugation_does_not_ask_for_participles():
     assert "Partizip" not in exercises.CATEGORY_FOCUS["verbkonjugation"]
     assert "finite verb" in exercises.CATEGORY_HELP["verbkonjugation"]

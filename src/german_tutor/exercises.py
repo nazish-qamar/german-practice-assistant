@@ -61,7 +61,7 @@ CATEGORY_FOCUS = {
     "dativ_akkusativ": "Wechselpräpositionen, Verben mit Dativ",
     "artikel_genus": "Genitiv, n-Deklination",
     "verbkonjugation": "Konjunktiv II, Passiv (the form of werden), Präteritum of irregular verbs",
-    "wortstellung": "Nebensätze, Relativsätze, Infinitivgruppen",
+    "wortstellung": "Nebensätze, Relativsätze, Satzklammer, deshalb/trotzdem",
     "präposition": "verbs, adjectives and nouns with a fixed preposition (abhängig von, Interesse an), "
                    "Genitiv prepositions (wegen, trotz, während), da-/wo- words (darauf, worüber)",
     "adjektivendung": "endings after Possessivartikel, endings in the Genitiv, Partizipialattribute",
@@ -72,6 +72,24 @@ CATEGORY_FOCUS = {
     "rechtschreibung": "das/dass, seit/seid, ss/ß, compound nouns (never capitalisation)",
     "sonstiges": "um ... zu / zu / damit, reflexive verbs, nicht/kein, je ... desto, sowohl ... als auch",
 }
+
+# German word order is often free, so these exercises need patterns with only one valid order.
+# The verb may jump over 4 words, because _one_change allows a changed stretch of 5 words.
+WORD_ORDER_RULES = f"""
+Rules for wortstellung (they win over the learner's own mistakes and over "mix them"):
+- Use only the type correct_the_sentence, never fill_in.
+- Exactly ONE word order may be valid once the first element of the sentence stays where it is.
+  Use only these patterns, and vary them:
+  1. the verb at the end of a subordinate clause (weil, dass, obwohl, wenn, relative clauses)
+  2. the verb in second position after a fronted element in a main clause
+  3. the verb brace: the participle (Perfekt) or the infinitive (modal verb) at the end.
+     The misplaced participle or infinitive may jump only over an object, never over a
+     prepositional phrase ("Ich habe gewartet auf den Bus" is common in spoken German).
+  4. the verb directly after deshalb or trotzdem
+- Forbidden: exercises about the free position of adverbs, time words and objects in the middle
+  of the sentence. Several orders are correct there.
+- Misplace only the verb, participle or infinitive, at most {MAX_CHANGED_WORDS_WORD_ORDER - 1} words away from its correct position.
+"""
 
 GENERATE_SYSTEM = f"""You write German exercises for one learner at level {LEVEL}.
 All exercises must practise exactly ONE grammar category, given by the user. Test only that
@@ -119,7 +137,8 @@ Reply with JSON only:
 
 SOLVE_SYSTEM = """You solve one German exercise.
 For fill_in, answer with only the missing word(s).
-For correct_the_sentence, answer with only the full corrected sentence.
+For correct_the_sentence, answer with only the full corrected sentence. Fix it with the
+smallest possible change and keep the first element of the sentence where it is.
 
 Then check whether the exercise has a second valid answer, and put it in "other_valid_answer":
 - For fill_in: another word that fits the blank just as well.
@@ -287,6 +306,8 @@ def generate(conn, category: str, used: list[str] | None = None, print_fn=print)
             f"Number of exercises: {EXERCISES_PER_CATEGORY + EXTRA_CANDIDATES}\n"
             f"The learner's own recent mistakes in this category:\n{own_text}\n"
             f"{_level_rules(category)}")
+    if category == "wortstellung":
+        user += WORD_ORDER_RULES
     if used:
         user += "\nSentences already used in this round:\n" + "\n".join(f"- {s}" for s in used)
     data = glm.ask_json(GENERATE_SYSTEM, user, temperature=0.7)
@@ -363,6 +384,8 @@ def run_exercises(conn, input_fn=input, print_fn=print) -> None:
             right += ok
             if ok:
                 print_fn(f"   Correct. {feedback}".rstrip())
+                if norm(answer) != norm(ex["answer"]):    # accepted, but not the reference
+                    print_fn(f"   Referenz: {ex['answer']}")
             else:
                 print_fn(f"   Not quite. {feedback}".rstrip())
                 print_fn(f"   Answer: {ex['answer']}")

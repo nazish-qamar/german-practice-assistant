@@ -88,6 +88,10 @@ als/wenn/wann for `wortwahl`) where it fits your mistake. The exercises of one r
 differ in structure and topic, and hints are in German. These are instructions to the model,
 not checked by code.
 
+German word order is often free, so `wortstellung` has its own instructions: only "correct the
+sentence", and only patterns with one valid order (verb at the end of a subordinate clause, verb
+second, participle or infinitive at the end, verb after deshalb/trotzdem).
+
 Before you see an exercise, plain code drops a candidate that:
 
 - does not name one of your mistakes as its source (`based_on`). This shows only which mistake
@@ -129,6 +133,9 @@ When grading, capitalisation and the full stop at the end never decide whether y
 right. Small typos unrelated to the practised rule also count as correct. For "correct the
 sentence" you must write the whole sentence: an answer that is more than one word shorter than
 the solution is wrong, without asking a model.
+
+If your answer is accepted but differs from the solution, the solution is shown too
+(`Referenz: ...`). If it looks wrong or does not fit the hint, the exercise itself was bad.
 
 ## Run
 
