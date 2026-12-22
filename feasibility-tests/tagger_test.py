@@ -118,5 +118,6 @@ if __name__ == "__main__":
 
     print("\n=== Your own sentences (empty line to quit) ===")
     while line := input("\nSentence: ").strip():
-        show(line)
+        for sentence in tagger.split_sentences(line):  # like a real session: one sentence at a time
+            show(sentence)
     summary()

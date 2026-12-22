@@ -63,8 +63,9 @@ def run_session(conn, listen, speak, topic: str) -> tuple[int, dict]:
                 continue
             if line.lower() in END_COMMANDS:
                 break
-            if len(line.split()) >= MIN_WORDS_TO_TAG:
-                pending.append((line, pool.submit(tagger.tag, line)))
+            for sentence in tagger.split_sentences(line):  # each sentence is tagged on its own
+                if len(sentence.split()) >= MIN_WORDS_TO_TAG:
+                    pending.append((sentence, pool.submit(tagger.tag, sentence)))
             history.append({"role": "user", "content": line})
             try:
                 reply = glm.ask_chat(history)
@@ -96,8 +97,42 @@ def run_session(conn, listen, speak, topic: str) -> tuple[int, dict]:
     return session_id, notes
 
 
+def parse_choice(answer: str, n: int) -> list[int] | None:
+    """Which of n disputed entries to save. "1,3" or "1 3" -> [1, 3], "alle" -> all,
+    "" (Enter) -> none. Returns None for invalid input."""
+    answer = answer.strip().lower()
+    if answer in ("alle", "all"):
+        return list(range(1, n + 1))
+    parts = answer.replace(",", " ").split()
+    if not all(p.isdecimal() and 1 <= int(p) <= n for p in parts):
+        return None
+    return sorted({int(p) for p in parts})
+
+
+def save_disputed(conn, session_id: int, disputed: list[dict], ask=input) -> None:
+    """Ask which disputed entries to log. Invalid input asks again; Enter saves none."""
+    while True:
+        try:
+            answer = ask("\nWelche speichern? (Nummern wie 1,3 / alle / Enter für keine): ")
+        except EOFError:
+            answer = ""
+        chosen = parse_choice(answer, len(disputed))
+        if chosen is not None:
+            break
+        print("Ungültig, bitte nochmal.")
+    for i in chosen:
+        d = disputed[i - 1]
+        db.log_mistake(conn, session_id, d["category"], d["wrong"], d["correct"],
+                       d.get("explanation", ""), d["sentence"])
+    if chosen:
+        print(f"{len(chosen)} Einträge gespeichert.")
+
+
 def after_session(conn, session_id: int, notes: dict | None = None, ask=input) -> None:
     print("\n" + report.build_report(conn, session_id, notes=notes))
+    disputed = (notes or {}).get("disputed", [])
+    if disputed:
+        save_disputed(conn, session_id, disputed, ask)
     if ask("\nJetzt Übungen machen? (j/n): ").strip().lower() in ("j", "ja", "y", "yes"):
         exercises.run_exercises(conn, input_fn=ask)
 

@@ -56,15 +56,6 @@ def _mistake_lines(conn, session_id: int, use_model: bool) -> list[str]:
 
 def _note_lines(notes: dict) -> list[str]:
     lines = []
-    if notes.get("disputed"):
-        lines += ["", "DISPUTED (only one model found these, not saved)"]
-        for d in notes["disputed"]:
-            lines.append(f"  You said: {d['sentence']}")
-            lines.append(f"  Maybe:    {d['wrong'] or '(missing word)'}  ->  {d['correct'] or '(delete)'}"
-                         f"   [{d['model']}]")
-            if d.get("explanation"):
-                lines.append(f"  Why:      {d['explanation']}")
-            lines.append("")
     if notes.get("style_notes"):
         lines += ["", "STYLE NOTES (your German was correct, not saved)"]
         for s in notes["style_notes"]:
@@ -74,4 +65,13 @@ def _note_lines(notes: dict) -> list[str]:
     if notes.get("single_model"):
         lines += ["", f"({notes['single_model']} sentence(s) checked by one model only: "
                       f"the second model failed.)"]
+    if notes.get("disputed"):  # last, so the question about saving them comes right after
+        lines += ["", "DISPUTED (only one model found these, not saved yet)"]
+        for i, d in enumerate(notes["disputed"], 1):
+            lines.append(f"  {i}. You said: {d['sentence']}")
+            lines.append(f"     Maybe:    {d['wrong'] or '(missing word)'}  ->  {d['correct'] or '(delete)'}"
+                         f"   [{d['model']}]")
+            if d.get("explanation"):
+                lines.append(f"     Why:      {d['explanation']}")
+            lines.append("")
     return lines

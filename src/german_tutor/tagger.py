@@ -66,6 +66,29 @@ each change you made as one entry. style_notes is optional and may be an empty l
   "style_notes": ["..."]}}"""
 
 
+# A period after these does not end a sentence. Spaces inside may be missing ("z.B." too).
+ABBREVIATIONS = ["z. B.", "d. h.", "u. a.", "bzw.", "ca.", "usw.", "Nr.", "Dr."]
+
+
+def split_sentences(text: str) -> list[str]:
+    """Split a turn into sentences after . ! ? followed by a space. A period does not split
+    after a digit ("am 3. Mai") or inside one of the ABBREVIATIONS."""
+    protected = set()  # positions of periods that do not end a sentence
+    for abbr in ABBREVIATIONS:
+        pattern = r"(?<!\w)" + re.escape(abbr).replace(r"\ ", r"\s*")
+        for m in re.finditer(pattern, text, flags=re.IGNORECASE):
+            protected.update(i for i in range(m.start(), m.end()) if text[i] == ".")
+    sentences, start = [], 0
+    for m in re.finditer(r"[.!?]\s+", text):
+        i = m.start()
+        if text[i] == "." and (i in protected or (i > 0 and text[i - 1].isdigit())):
+            continue
+        sentences.append(text[start:i + 1])
+        start = m.end()
+    sentences.append(text[start:])
+    return [s.strip() for s in sentences if s.strip()]
+
+
 def norm(text: str) -> str:
     return text.strip(" .,!?;:").lower()
 
@@ -120,6 +143,21 @@ def same_mistake(a: dict, b: dict, sentence: str) -> bool:
     return bool(positions(sentence_words, a_wrong) & positions(sentence_words, b_wrong))
 
 
+def drop_overlaps(entries: list[dict], sentence: str) -> list[dict]:
+    """If two entries cover overlapping words, keep only the one with the longer 'wrong'
+    (more words, then more characters; on a tie the first). The order is kept."""
+    sentence_words = words(sentence)
+    longest_first = sorted(entries, key=lambda e: (-len(words(e["wrong"])), -len(e["wrong"])))
+    chosen, covered = [], set()
+    for e in longest_first:
+        covers = positions(sentence_words, words(e["wrong"]))
+        if covers & covered:
+            continue
+        chosen.append(e)
+        covered |= covers
+    return [e for e in entries if any(e is c for c in chosen)]
+
+
 def _ask(sentence: str, model: str) -> dict:
     reply = glm.ask_json(SYSTEM_PROMPT, sentence, model=model, effort=TAGGER_EFFORT)
     return check_entries(sentence, reply)
@@ -150,5 +188,6 @@ def tag(sentence: str, model: str | None = None) -> dict:
              if not any(same_mistake(x, y, sentence) for y in b["kept"])]
             + [{**y, "model": model_b} for y in b["kept"]
                if not any(same_mistake(x, y, sentence) for x in a["kept"])])
+    kept = drop_overlaps(kept, sentence)  # one mistake is logged once, not under two categories
     return {"fixed": a["fixed"], "kept": kept, "unverified": a["unverified"], "disputed": disputed,
             "style_notes": a["style_notes"], "single_model": b is None}

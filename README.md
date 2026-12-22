@@ -42,14 +42,23 @@ Never put your key in a file that is committed. `.env` and `*.db` are in `.gitig
 
 ## How mistakes are found
 
+Each of your turns is split into sentences (after `.`, `!` or `?` followed by a space), and
+every sentence with at least two words is checked on its own. A period after a number
+("am 3. Mai") or in an abbreviation (`z. B.`, `d. h.`, `u. a.`, `bzw.`, `ca.`, `usw.`,
+`Nr.`, `Dr.`) does not end a sentence. The report shows only the sentence with the mistake.
+
 Two models (A and B) check every sentence in the background, both at effort `high`.
 A mistake is saved only if both models found it. They count as the same mistake when they
 cover overlapping words of your sentence ("zu Arbeit -> zur Arbeit" and "zu -> zur"), or,
 for a missing word, when they insert the same word. The category comes from model A.
+If two saved entries of one sentence cover the same words, only the longer one is kept, so
+one mistake is never saved twice under two categories.
 
 The report also shows, without saving them:
 
-- **Disputed** entries: found by only one model.
+- **Disputed** entries: found by only one model. They are numbered, and after the report
+  you are asked `Welche speichern? (Nummern wie 1,3 / alle / Enter für keine)`. The ones
+  you choose are saved with the category of the model that found them.
 - **Style notes**: your sentence was correct but could sound more natural or formal.
 
 If model B fails, model A is used alone and the report says so. If model A fails, the

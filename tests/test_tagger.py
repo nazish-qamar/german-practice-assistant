@@ -168,3 +168,66 @@ def test_punctuation_or_capitalisation_only_is_dropped():
     fixed = "Ich glaube, dass er kommt."
     kept, unverified = check(sentence, fixed, mistake("glaube dass", "glaube, dass"), mistake("ich", "Ich"))
     assert kept == [] and unverified == []
+
+
+# ---- Splitting a turn into sentences ----
+
+def test_split_after_end_marks_followed_by_a_space():
+    assert tagger.split_sentences("Ich bin müde. Gehst du heute aus? Ja! Gut") == [
+        "Ich bin müde.", "Gehst du heute aus?", "Ja!", "Gut"]
+    assert tagger.split_sentences("ohne Punkt und Komma") == ["ohne Punkt und Komma"]
+    assert tagger.split_sentences("Ich weiß nicht... Vielleicht.") == ["Ich weiß nicht...", "Vielleicht."]
+    assert tagger.split_sentences("Das kostet 3.50 Euro. Gut") == ["Das kostet 3.50 Euro.", "Gut"]
+
+
+def test_no_split_after_a_date():
+    assert tagger.split_sentences("Am 3. Mai fahre ich nach Köln. Kommst du mit?") == [
+        "Am 3. Mai fahre ich nach Köln.", "Kommst du mit?"]
+    assert tagger.split_sentences("Heute ist der 22. Dezember. Bald ist Weihnachten.") == [
+        "Heute ist der 22. Dezember.", "Bald ist Weihnachten."]
+
+
+def test_no_split_after_abbreviations():
+    assert tagger.split_sentences("Ich esse gern Obst, z. B. Äpfel. Du auch?") == [
+        "Ich esse gern Obst, z. B. Äpfel.", "Du auch?"]
+    assert tagger.split_sentences("Ich esse gern Obst, z.B. Äpfel. Du auch?") == [
+        "Ich esse gern Obst, z.B. Äpfel.", "Du auch?"]
+    assert tagger.split_sentences("Das dauert ca. zwei Stunden, d. h. bis drei. Dann gehe ich.") == [
+        "Das dauert ca. zwei Stunden, d. h. bis drei.", "Dann gehe ich."]
+    assert tagger.split_sentences("Dr. Weber wohnt in Nr. 5 im zweiten Stock. Er ist nett.") == [
+        "Dr. Weber wohnt in Nr. 5 im zweiten Stock.", "Er ist nett."]
+
+
+def test_known_limit_a_sentence_ending_in_a_number_is_not_split():
+    # the price of the date rule: "Ich bin 30. Und du?" stays one sentence (tagged together)
+    assert tagger.split_sentences("Ich bin 30. Und du?") == ["Ich bin 30. Und du?"]
+
+
+def test_a_turn_with_three_sentences_is_tagged_sentence_by_sentence(two_models, fake_glm):
+    turn = "Ich war nach Amsterdam gefahren. Ja. Es war sehr schön dort. Am 3. Mai fahre ich wieder."
+    tagged = ["Ich war nach Amsterdam gefahren.", "Es war sehr schön dort.", "Am 3. Mai fahre ich wieder."]
+
+    def json(system, user, model=None, effort=None):
+        if user == tagged[0]:
+            return reply("Ich bin nach Amsterdam gefahren.", mistake("war", "bin", "perfekt_partizip"))
+        return reply(user)
+    fake_glm.json = json
+
+    logged, text = run_one_sentence(turn)
+    users = sorted(user for _, user, _, _ in fake_glm.json_calls)
+    assert users == sorted(tagged * 2)        # 3 tagger runs, models A and B each; "Ja." too short
+    assert [(m["wrong"], m["sentence"]) for m in logged] == [("war", tagged[0])]
+    assert turn not in text                   # the report shows only the sentence with the mistake
+
+
+# ---- Overlapping kept entries: one mistake is logged once ----
+
+def test_overlapping_entries_keep_the_longer_one(two_models):
+    sentence = "Ich wohne in der Nederlande."
+    both = reply("Ich wohne in den Niederlanden.",
+                 mistake("der", "den", "artikel_genus"),
+                 mistake("der Nederlande", "den Niederlanden", "rechtschreibung"))
+    two_models["model-a"] = both
+    two_models["model-b"] = both
+    logged, _ = run_one_sentence(sentence)
+    assert [(m["wrong"], m["category"]) for m in logged] == [("der Nederlande", "rechtschreibung")]
