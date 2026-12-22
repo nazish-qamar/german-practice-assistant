@@ -8,7 +8,7 @@ def answer_for(prompt: str) -> str:
     return "dem" if "[dativ_akkusativ]" in prompt else "auf"
 
 
-def scripted_json(system, user):
+def scripted_json(system, user, model=None, effort=None):
     if system.startswith("You write"):
         cat = "dativ_akkusativ" if "Category: dativ_akkusativ" in user else "präposition"
         good = lambda n: {"type": "fill_in", "prompt": f"[{cat}] Ich fahre mit ___ Bus. ({n})",
@@ -35,7 +35,7 @@ def glm_for_exercises(fake_glm):
 
 
 def judge_calls(fake_glm) -> list:
-    return [user for system, user in fake_glm.json_calls if system.startswith("You grade")]
+    return [user for system, user, *_ in fake_glm.json_calls if system.startswith("You grade")]
 
 
 def test_report_generation_and_round(glm_for_exercises):

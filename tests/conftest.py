@@ -3,7 +3,7 @@
 The fixture replaces glm.ask_json, glm.ask_text and glm.ask_chat and records every call.
 Each test sets the scripted replies it needs:
 
-    fake_glm.json = lambda system, user: {...}
+    fake_glm.json = lambda system, user, model=None, effort=None: {...}
     fake_glm.text = lambda system, user: "..."
     fake_glm.chat = lambda messages: "..."
 
@@ -19,17 +19,17 @@ class FakeGLM:
         self.json = None
         self.text = None
         self.chat = None
-        self.json_calls = []   # (system, user) for every ask_json call
+        self.json_calls = []   # (system, user, model, effort) for every ask_json call
         self.chat_calls = []   # the last message content of every ask_chat call
 
-    def ask_json(self, system, user, model=None, temperature=0.0):
-        self.json_calls.append((system, user))
-        return self.json(system, user)
+    def ask_json(self, system, user, model=None, temperature=0.0, effort=None):
+        self.json_calls.append((system, user, model, effort))
+        return self.json(system, user, model=model, effort=effort)
 
-    def ask_text(self, system, user, model=None, temperature=0.3):
+    def ask_text(self, system, user, model=None, temperature=0.3, effort=None):
         return self.text(system, user)
 
-    def ask_chat(self, messages, model=None, temperature=0.7):
+    def ask_chat(self, messages, model=None, temperature=0.7, effort=None):
         self.chat_calls.append(messages[-1]["content"])
         return self.chat(messages)
 

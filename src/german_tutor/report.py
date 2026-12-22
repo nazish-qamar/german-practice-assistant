@@ -1,8 +1,9 @@
 """End-of-session report.
 
 The report itself is built by plain code from the database, so it cannot invent
-anything. GLM is used only for the short 'patterns' paragraph at the end, and
-the report still works if that call fails.
+anything. GLM is used only for the short 'patterns' paragraph, and the report still
+works if that call fails. Disputed entries and style notes come from the session
+(see cli.run_session) and are shown at the end. They are never saved.
 """
 from german_tutor import db, glm
 
@@ -11,10 +12,14 @@ mistakes from one practice session. In at most 3 short sentences of simple Engli
 name the main pattern and the one thing to focus on next. Do not repeat the list."""
 
 
-def build_report(conn, session_id: int, use_model: bool = True) -> str:
+def build_report(conn, session_id: int, use_model: bool = True, notes: dict | None = None) -> str:
+    return "\n".join(_mistake_lines(conn, session_id, use_model) + _note_lines(notes or {}))
+
+
+def _mistake_lines(conn, session_id: int, use_model: bool) -> list[str]:
     rows = db.session_mistakes(conn, session_id)
     if not rows:
-        return "SESSION REPORT\nNo mistakes were logged in this session."
+        return ["SESSION REPORT", "No mistakes were logged in this session."]
 
     by_category: dict[str, list] = {}
     for r in rows:
@@ -46,4 +51,27 @@ def build_report(conn, session_id: int, use_model: bool = True) -> str:
             lines += ["", "PATTERNS", f"  {patterns}"]
         except Exception as e:  # the report is still useful without this paragraph
             lines += ["", f"(pattern summary unavailable: {e})"]
-    return "\n".join(lines)
+    return lines
+
+
+def _note_lines(notes: dict) -> list[str]:
+    lines = []
+    if notes.get("disputed"):
+        lines += ["", "DISPUTED (only one model found these, not saved)"]
+        for d in notes["disputed"]:
+            lines.append(f"  You said: {d['sentence']}")
+            lines.append(f"  Maybe:    {d['wrong'] or '(missing word)'}  ->  {d['correct'] or '(delete)'}"
+                         f"   [{d['model']}]")
+            if d.get("explanation"):
+                lines.append(f"  Why:      {d['explanation']}")
+            lines.append("")
+    if notes.get("style_notes"):
+        lines += ["", "STYLE NOTES (your German was correct, not saved)"]
+        for s in notes["style_notes"]:
+            lines.append(f"  You said: {s['sentence']}")
+            lines.append(f"  Note:     {s['note']}")
+            lines.append("")
+    if notes.get("single_model"):
+        lines += ["", f"({notes['single_model']} sentence(s) checked by one model only: "
+                      f"the second model failed.)"]
+    return lines

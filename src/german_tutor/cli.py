@@ -40,8 +40,9 @@ Regeln:
 - Thema für den Anfang: {topic}."""
 
 
-def run_session(conn, listen, speak, topic: str) -> int:
-    """Run one conversation. Returns the session id."""
+def run_session(conn, listen, speak, topic: str) -> tuple[int, dict]:
+    """Run one conversation. Returns the session id and the notes for the report
+    (disputed entries, style notes, sentences checked by one model only). Notes are not saved."""
     session_id = db.start_session(conn)
     history = [
         {"role": "system", "content": chat_system(topic)},
@@ -76,6 +77,7 @@ def run_session(conn, listen, speak, topic: str) -> int:
 
         print("\nAnalysiere deine Sätze ...")
         unverified = 0
+        notes = {"disputed": [], "style_notes": [], "single_model": 0}
         for sentence, future in pending:
             try:
                 result = future.result()
@@ -83,16 +85,19 @@ def run_session(conn, listen, speak, topic: str) -> int:
                 print(f"(Nicht analysiert: {sentence!r}: {e})")
                 continue
             unverified += len(result["unverified"])
+            notes["disputed"] += [{**d, "sentence": sentence} for d in result["disputed"]]
+            notes["style_notes"] += [{"note": n, "sentence": sentence} for n in result["style_notes"]]
+            notes["single_model"] += result["single_model"]
             for m in result["kept"]:
                 db.log_mistake(conn, session_id, m["category"], m["wrong"], m["correct"],
                                m.get("explanation", ""), sentence)
     if unverified:
         print(f"({unverified} unsichere Einträge wurden nicht gespeichert.)")
-    return session_id
+    return session_id, notes
 
 
-def after_session(conn, session_id: int, ask=input) -> None:
-    print("\n" + report.build_report(conn, session_id))
+def after_session(conn, session_id: int, notes: dict | None = None, ask=input) -> None:
+    print("\n" + report.build_report(conn, session_id, notes=notes))
     if ask("\nJetzt Übungen machen? (j/n): ").strip().lower() in ("j", "ja", "y", "yes"):
         exercises.run_exercises(conn, input_fn=ask)
 
@@ -109,13 +114,13 @@ def main() -> None:
     else:
         models = f"Chat-Modell {glm.CHAT_MODEL}, Tagger-Modell {glm.TAGGER_MODEL}"
     print(f"Niveau {exercises.LEVEL}, {models}. Schreibe /ende, um das Gespräch zu beenden.")
-    session_id = run_session(
+    session_id, notes = run_session(
         conn,
         listen=lambda: input("\nDu: "),
         speak=lambda text: print(f"\nTutor: {text}"),
         topic=args.topic,
     )
-    after_session(conn, session_id)
+    after_session(conn, session_id, notes)
 
 
 if __name__ == "__main__":

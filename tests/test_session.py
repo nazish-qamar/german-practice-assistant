@@ -10,7 +10,7 @@ def scripted_chat(fake_glm):
     return chat
 
 
-def scripted_json(system, user):
+def scripted_json(system, user, model=None, effort=None):
     if system.startswith("You are a strict German teacher"):
         if user == "Ich gehe mit der Auto zu Arbeit.":
             return {"corrected_sentence": "Ich gehe mit dem Auto zur Arbeit.", "mistakes": [
@@ -33,7 +33,7 @@ def test_full_session(fake_glm):
     conn = db.connect(":memory:")
     inputs = iter(["Ich gehe mit der Auto zu Arbeit.", "Ja", "BOOM", "Es geht mir gut.", "", "/ende"])
     output = []
-    session_id = cli.run_session(conn, listen=lambda: next(inputs), speak=output.append, topic="Alltag")
+    session_id, notes = cli.run_session(conn, listen=lambda: next(inputs), speak=output.append, topic="Alltag")
     mistakes = db.session_mistakes(conn, session_id)
 
     assert len(output) == 5                  # opening, 2 replies, 1 error notice, 1 reply (empty line skipped)

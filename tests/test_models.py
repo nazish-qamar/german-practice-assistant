@@ -1,4 +1,8 @@
 """ZAI_CHAT_MODEL and ZAI_TAGGER_MODEL fall back to ZAI_MODEL, which falls back to the default."""
+import os
+
+import pytest
+
 from german_tutor import glm, tagger
 
 
@@ -33,7 +37,7 @@ def test_empty_setting_counts_as_not_set():
 def test_ask_functions_default_to_chat_model(monkeypatch):
     used = []
     monkeypatch.setattr(glm, "CHAT_MODEL", "chat-x")
-    monkeypatch.setattr(glm, "_chat", lambda system, user, model, temperature, json_mode:
+    monkeypatch.setattr(glm, "_chat", lambda system, user, model, temperature, json_mode, effort=None:
                         used.append(model) or "{}")
 
     class FakeClient:  # stands in for the OpenAI client used by ask_chat
@@ -55,8 +59,23 @@ def test_ask_functions_default_to_chat_model(monkeypatch):
 def test_tagger_uses_tagger_model(monkeypatch):
     used = []
     monkeypatch.setattr(glm, "TAGGER_MODEL", "tagger-y")
-    monkeypatch.setattr(glm, "ask_json", lambda system, user, model=None, temperature=0.0:
+    monkeypatch.setattr(glm, "ask_json", lambda system, user, model=None, temperature=0.0, effort=None:
                         used.append(model) or {"corrected_sentence": user, "mistakes": []})
     tagger.tag("Ich gehe nach Hause.")
-    tagger.tag("Ich gehe nach Hause.", model="explicit")   # an explicit model still wins
-    assert used == ["tagger-y", "explicit"]
+    assert sorted(used) == sorted(["tagger-y", glm.TAGGER_MODEL_2])   # model A and model B
+    used.clear()
+    tagger.tag("Ich gehe nach Hause.", model="explicit")   # an explicit model still wins for A
+    assert sorted(used) == sorted(["explicit", glm.TAGGER_MODEL_2])
+
+
+@pytest.mark.skipif(bool(os.environ.get("ZAI_TAGGER_MODEL_2")), reason="ZAI_TAGGER_MODEL_2 is set")
+def test_tagger_model_2_defaults_to_glm_5_2():
+    assert glm.TAGGER_MODEL_2 == "glm-5.2"
+
+
+def test_effort_per_call():
+    assert glm.thinking_settings("glm-5.3-flash", "high") == {
+        "thinking": {"type": "enabled"}, "reasoning_effort": "high"}
+    assert glm.thinking_settings("glm-5.3-flash") == {
+        "thinking": {"type": "enabled"}, "reasoning_effort": glm.EFFORT}   # chat keeps ZAI_EFFORT
+    assert glm.thinking_settings("glm-5.2", "high") == {"thinking": {"type": "disabled"}}

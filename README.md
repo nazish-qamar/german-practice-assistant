@@ -26,7 +26,8 @@ uv sync
 | `ZAI_API_KEY` | (required) | Your Z.AI API key |
 | `ZAI_MODEL` | `glm-5.3-flash` | Model for chat, tagging, report and exercises |
 | `ZAI_CHAT_MODEL` | `ZAI_MODEL` | Optional. Model for the conversation, the report and the exercises |
-| `ZAI_TAGGER_MODEL` | `ZAI_MODEL` | Optional. Model for finding mistakes in your sentences |
+| `ZAI_TAGGER_MODEL` | `ZAI_MODEL` | Optional. Model A for finding mistakes in your sentences |
+| `ZAI_TAGGER_MODEL_2` | `glm-5.2` | Optional. Model B, the second opinion on every sentence |
 | `ZAI_EFFORT` | `low` | `low`, `high` or `max`. Only used by GLM-5.3 models |
 | `GERMAN_LEVEL` | `B2` | CEFR level (A1 to C1) for the conversation and the exercises |
 
@@ -38,6 +39,21 @@ $env:GERMAN_LEVEL = "B2"
 ```
 
 Never put your key in a file that is committed. `.env` and `*.db` are in `.gitignore`.
+
+## How mistakes are found
+
+Two models (A and B) check every sentence in the background, both at effort `high`.
+A mistake is saved only if both models found it. They count as the same mistake when they
+cover overlapping words of your sentence ("zu Arbeit -> zur Arbeit" and "zu -> zur"), or,
+for a missing word, when they insert the same word. The category comes from model A.
+
+The report also shows, without saving them:
+
+- **Disputed** entries: found by only one model.
+- **Style notes**: your sentence was correct but could sound more natural or formal.
+
+If model B fails, model A is used alone and the report says so. If model A fails, the
+sentence is not analysed. Punctuation and capitalisation are never counted as mistakes.
 
 ## Run
 
