@@ -5,8 +5,14 @@ same rule. Every exercise is double-checked: GLM solves it WITHOUT seeing the re
 answer, and the exercise is dropped if the two answers disagree. You type answers. An exact
 match with the reference is correct without asking a model; otherwise GLM judges, because
 German often has several valid answers. Each graded answer updates the streak (see db.py).
+
+Before the self-check, plain code drops candidates that break the exercise rules (see _valid):
+a fill_in needs exactly one blank, no brackets in the prompt, a short answer that is not in
+the hint; a correct_the_sentence must differ from its answer in one single place.
 """
+import difflib
 import os
+import re
 
 from german_tutor import db, glm
 
@@ -15,6 +21,10 @@ EXERCISES_PER_CATEGORY = 3
 EXTRA_CANDIDATES = 2                            # spare exercises, in case some fail the self-check
 MAX_CATEGORIES = 3                              # how many open problems per practice round
 QUIT_COMMANDS = {"/ende", "/end", "q"}
+MAX_ANSWER_WORDS = 3                            # fill_in: one word or a short fixed phrase
+MAX_CHANGED_WORDS = 3                           # correct_the_sentence: size of the one change
+MAX_CHANGED_WORDS_WORD_ORDER = 5                # ... for wortstellung, where words move
+BLANK = re.compile(r"_{3,}")                    # a blank is three or more underscores
 
 CATEGORY_HELP = {
     "dativ_akkusativ": "the gender is right but the case is wrong (dative vs accusative)",
@@ -36,12 +46,16 @@ rule and do not mix in other grammar points. Use everyday vocabulary (daily life
 driving). Do not copy the learner's own sentences: write new ones that test the same rule.
 
 Exercise types (mix them):
-- fill_in: a German sentence with one blank written as _____ . The answer is only the missing word(s).
-- correct_the_sentence: a German sentence with exactly one mistake of this category.
-  The answer is the full corrected sentence.
+- fill_in: a German sentence with exactly one blank written as _____ . The answer is only the
+  missing word(s): one word or a short fixed phrase of at most 3 words.
+- correct_the_sentence: a German sentence with exactly one mistake of this category, and no
+  other mistake of any kind (no spelling, capitalisation, punctuation or grammar mistakes).
+  The mistake covers at most 3 words (at most 5 for wortstellung).
+  The answer is the same sentence with only that one mistake fixed. Every other word stays exactly the same.
 
 Strict rules:
 - The prompt contains only the sentence. NEVER put the answer or a hint in brackets, such as (zu + dem).
+  Never use brackets or parentheses in the prompt at all.
 - The hint names the rule in general terms. It must not contain the answer or any form of it.
 - There must be exactly one correct answer. If several words could fit the blank, rewrite the sentence.
 - Apart from the blank or the one planted mistake, the sentence must be natural, correct German.
@@ -68,17 +82,63 @@ def norm(text: str) -> str:
     return " ".join(text.strip(" .,!?;:").lower().split())
 
 
-def _valid(ex: dict) -> bool:
+def _words(text: str) -> list[str]:
+    """Lowercase words without punctuation, for comparing whole words."""
+    return re.sub(r"[^\w\s]", " ", text.lower()).split()
+
+
+def _contains(text_words: list[str], phrase: list[str]) -> bool:
+    """True if phrase occurs in text_words as whole words, in order."""
+    n = len(phrase)
+    return any(text_words[i:i + n] == phrase for i in range(len(text_words) - n + 1))
+
+
+def _tokens(sentence: str) -> list[str]:
+    """Words as written: case and inner punctuation count, only end punctuation is ignored."""
+    return sentence.strip(" .,!?;:").split()
+
+
+def _one_change(wrong: str, answer: str, category: str) -> bool:
+    """The wrong sentence and the answer must differ in one single, small place."""
+    a, b = _tokens(wrong), _tokens(answer)
+    changes = [op for op in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
+               if op[0] != "equal"]
+    if not changes:
+        return False
+    if category == "wortstellung":
+        # a moved word is a deletion plus an insertion, so look at the whole changed stretch:
+        # it must hold the same words in a new order
+        moved_a = a[changes[0][1]:changes[-1][2]]
+        moved_b = b[changes[0][3]:changes[-1][4]]
+        return (sorted(w.lower() for w in moved_a) == sorted(w.lower() for w in moved_b)
+                and len(moved_a) <= MAX_CHANGED_WORDS_WORD_ORDER)
+    if len(changes) != 1:
+        return False                                  # two or more separate mistakes
+    _, i1, i2, j1, j2 = changes[0]
+    return max(i2 - i1, j2 - j1) <= MAX_CHANGED_WORDS
+
+
+def _valid(ex: dict, category: str) -> bool:
     if not (isinstance(ex.get("prompt"), str) and isinstance(ex.get("answer"), str)):
         return False
     if not ex["prompt"].strip() or not ex["answer"].strip():
         return False
     ex.setdefault("hint", "")
     ex["type"] = ex.get("type") if ex.get("type") in ("fill_in", "correct_the_sentence") else "fill_in"
-    if ex["type"] == "fill_in" and "___" not in ex["prompt"]:
-        return False                                  # a fill-in without a blank is useless
-    if ex["type"] == "correct_the_sentence" and norm(ex["prompt"]) == norm(ex["answer"]):
-        return False                                  # nothing to correct
+    if ex["type"] == "fill_in":
+        if len(BLANK.findall(ex["prompt"])) != 1:
+            return False                              # no blank, or more than one
+        if re.search(r"[()\[\]{}]", ex["prompt"]):
+            return False                              # brackets are where answers leak, e.g. (zu + dem)
+        if len(_words(ex["answer"])) > MAX_ANSWER_WORDS:
+            return False
+        if _contains(_words(ex["hint"]), _words(ex["answer"])):
+            return False                              # the hint gives the answer away
+    if ex["type"] == "correct_the_sentence":
+        if norm(ex["prompt"]) == norm(ex["answer"]):
+            return False                              # nothing to correct
+        if not _one_change(ex["prompt"], ex["answer"], category):
+            return False                              # more than one mistake, or too big a change
     return True
 
 
@@ -97,7 +157,7 @@ def generate(conn, category: str) -> list[dict]:
     data = glm.ask_json(GENERATE_SYSTEM, user, temperature=0.7)
     reliable = []
     for ex in data.get("exercises", []):
-        if not _valid(ex):
+        if not _valid(ex, category):
             continue
         try:
             if _self_check(ex):

@@ -5,17 +5,17 @@ from german_tutor import db, exercises, report
 
 
 def answer_for(prompt: str) -> str:
-    return "dem" if "[dativ_akkusativ]" in prompt else "auf"
+    return "dem" if "dativ_akkusativ:" in prompt else "auf"
 
 
 def scripted_json(system, user, model=None, effort=None):
     if system.startswith("You write"):
         cat = "dativ_akkusativ" if "Category: dativ_akkusativ" in user else "präposition"
-        good = lambda n: {"type": "fill_in", "prompt": f"[{cat}] Ich fahre mit ___ Bus. ({n})",
-                          "answer": answer_for(f"[{cat}]"), "hint": "rule"}
+        good = lambda n: {"type": "fill_in", "prompt": f"{cat}: Ich fahre mit ___ Bus. #{n}",
+                          "answer": answer_for(f"{cat}:"), "hint": "rule"}
         return {"exercises": [
             good(0), good(1),
-            {**good(2), "prompt": f"[{cat}] BAD ___ ({2})"},                      # solver will disagree
+            {**good(2), "prompt": f"{cat}: BAD ___ #{2}"},                      # solver will disagree
             {"type": "fill_in", "prompt": "", "answer": "x"},                      # invalid: empty prompt
             {"type": "fill_in", "prompt": "No blank here", "answer": "x"},         # invalid: no blank
             good(3), good(4),
@@ -61,7 +61,7 @@ def test_report_generation_and_round(glm_for_exercises):
 
     # ---- Generation: invalid and self-check failures are dropped ----
     made = exercises.generate(conn, "dativ_akkusativ")
-    assert [e["prompt"][-3:] for e in made] == ["(0)", "(1)", "(3)"], made     # BAD, empty, no-blank dropped
+    assert [e["prompt"][-2:] for e in made] == ["#0", "#1", "#3"], made     # BAD, empty, no-blank dropped
 
     # ---- Exercise round ----
     cats = [c["category"] for c in db.active_checklist(conn)]

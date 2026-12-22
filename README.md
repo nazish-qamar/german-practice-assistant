@@ -55,6 +55,23 @@ The report also shows, without saving them:
 If model B fails, model A is used alone and the report says so. If model A fails, the
 sentence is not analysed. Punctuation and capitalisation are never counted as mistakes.
 
+## How exercises are checked
+
+Every exercise practises one rule. Before you see it, plain code drops a candidate that:
+
+- **fill_in:** has no blank or more than one blank (`___`), has brackets in the sentence
+  (where answers used to leak, e.g. `(zu + dem)`), has an answer longer than 3 words, or
+  gives the answer away in the hint.
+- **correct the sentence:** differs from its answer in more than one place, or in more than
+  3 words (5 for word order). So a sentence with an extra spelling, capitalisation or comma
+  mistake is dropped. A missing full stop at the end does not count.
+
+Then a model solves each remaining exercise without seeing the answer. If it disagrees,
+the exercise is dropped too. If fewer than 3 exercises survive, you get only those.
+
+When grading, capitalisation and the full stop at the end never decide whether you were
+right. Small typos unrelated to the practised rule also count as correct.
+
 ## Run
 
 ```powershell
