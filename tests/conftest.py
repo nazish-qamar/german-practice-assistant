@@ -38,6 +38,12 @@ def _no_real_client():
     raise RuntimeError("A test tried to call the real GLM API.")
 
 
+@pytest.fixture(autouse=True)
+def no_debug_output(monkeypatch):
+    """GERMAN_DEBUG may still be set in your terminal. Tests that need it set it themselves."""
+    monkeypatch.delenv("GERMAN_DEBUG", raising=False)
+
+
 @pytest.fixture
 def fake_glm(monkeypatch):
     fake = FakeGLM()
