@@ -169,7 +169,9 @@ def run_session(conn, listen, speak, topic: str, notify=None) -> tuple[int, dict
             notes["disputed"] += [{**d, "sentence": sentence} for d in result["disputed"]]
             notes["style_notes"] += [{"note": n, "sentence": sentence} for n in result["style_notes"]]
             notes["single_model"] += result["single_model"]
-            if not result["disputed"]:  # with a disputed mistake we have no reliable version
+            # Phrase suggestions need a reliable sentence: both models answered and agreed,
+            # and every correction of model A passed the code check.
+            if not (result["disputed"] or result["single_model"] or result["unverified"]):
                 notes["sentences"].append((result["kept"] and result["fixed"]) or sentence)
             for m in result["kept"]:
                 db.log_mistake(conn, session_id, m["category"], m["wrong"], m["correct"],

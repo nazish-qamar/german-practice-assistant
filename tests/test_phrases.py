@@ -140,6 +140,28 @@ def test_prompt_contains_the_rule(rule):
     assert rule in " ".join(report.PHRASES_SYSTEM.split())  # line breaks do not matter
 
 
+def collected(fake_glm, monkeypatch, **tag_result):
+    """notes["sentences"] after a session with one sentence and this tagger result."""
+    result = {"fixed": "FIXED", "kept": [], "unverified": [], "disputed": [], "style_notes": [],
+              "single_model": False, **tag_result}
+    monkeypatch.setattr(cli.tagger, "tag", lambda sentence: result)
+    fake_glm.chat = lambda messages: "Hallo!"
+    inputs = iter([TIRED, "/ende"])
+    _, notes = cli.run_session(db.connect(":memory:"), lambda: next(inputs), lambda text: None, "Alltag")
+    return notes["sentences"]
+
+
+def test_sentence_is_not_sent_if_model_b_failed(fake_glm, monkeypatch):
+    assert collected(fake_glm, monkeypatch, single_model=False) == [TIRED]
+    assert collected(fake_glm, monkeypatch, single_model=True) == []
+
+
+def test_sentence_is_not_sent_if_a_correction_is_unverified(fake_glm, monkeypatch):
+    unverified = {"wrong": "der", "correct": "dem", "category": "artikel_genus"}
+    assert collected(fake_glm, monkeypatch, unverified=[]) == [TIRED]
+    assert collected(fake_glm, monkeypatch, unverified=[unverified]) == []
+
+
 def test_session_collects_only_reliable_sentences(fake_glm, monkeypatch):
     mistake = {"wrong": "der", "correct": "dem", "category": "artikel_genus"}
 
