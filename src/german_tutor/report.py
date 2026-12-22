@@ -1,19 +1,74 @@
 """End-of-session report.
 
 The report itself is built by plain code from the database, so it cannot invent
-anything. GLM is used only for the short 'patterns' paragraph, and the report still
-works if that call fails. Disputed entries and style notes come from the session
-(see cli.run_session) and are shown at the end. They are never saved.
+anything. GLM is used only for the short 'patterns' paragraph and the phrase suggestions,
+and the report still works if those calls fail. Disputed entries, style notes and the
+sentences for the suggestions come from the session (see cli.run_session). The notes and
+suggestions are shown at the end. They are never saved by the report.
 """
 from german_tutor import db, glm
+from german_tutor.exercises import LEVEL
+from german_tutor.tagger import words
+
+MIN_WORDS_TO_IMPROVE = 5
+MAX_SENTENCES_TO_IMPROVE = 10  # sent to GLM, the longest ones
+MAX_SUGGESTIONS = 5            # shown in the report
 
 SUMMARY_SYSTEM = """You are a friendly German teacher. Below is a list of the learner's
 mistakes from one practice session. In at most 3 short sentences of simple English,
 name the main pattern and the one thing to focus on next. Do not repeat the list."""
 
+PHRASES_SYSTEM = f"""You are a German teacher. The learner wants to sound natural at level {LEVEL}.
+Below are sentences the learner said, one per line. Suggest a better German version for
+at most {MAX_SUGGESTIONS} of them.
+
+Rules:
+- Keep exactly the same meaning. Never add facts, opinions or details.
+- Suggest something only if your version is clearly more natural or clearly closer to level
+  {LEVEL}: connectors (obwohl, trotzdem, dennoch), subordinate clauses, fixed expressions,
+  or nominal style where it sounds natural.
+- Skip every sentence that is already good. Fewer suggestions, or none, is a good answer.
+- Your version must be correct German. Check articles, cases, endings and verb position.
+- "original" must be copied exactly from the list. At most one suggestion per sentence.
+- "better" is in German. "why" is one short sentence in English.
+
+Reply with JSON only, in this exact shape. The list may be empty:
+{{"suggestions": [{{"original": "...", "better": "...", "why": "..."}}]}}"""
+
 
 def build_report(conn, session_id: int, use_model: bool = True, notes: dict | None = None) -> str:
-    return "\n".join(_mistake_lines(conn, session_id, use_model) + _note_lines(notes or {}))
+    notes = notes or {}
+    lines = _mistake_lines(conn, session_id, use_model)
+    suggestions = suggest_phrases(notes.get("sentences", [])) if use_model else []
+    return "\n".join(lines + _note_lines(notes, suggestions))
+
+
+def suggest_phrases(sentences: list[str]) -> list[dict]:
+    """Ask GLM for more natural versions of the longest sentences. Returns at most
+    MAX_SUGGESTIONS items {"original", "better", "why"}, or [] if anything goes wrong."""
+    long_enough = [s for s in dict.fromkeys(sentences) if len(words(s)) >= MIN_WORDS_TO_IMPROVE]
+    longest = sorted(long_enough, key=lambda s: -len(words(s)))[:MAX_SENTENCES_TO_IMPROVE]
+    if not longest:
+        return []
+    try:
+        reply = glm.ask_json(PHRASES_SYSTEM, "\n".join(longest))
+        return _check_suggestions(reply["suggestions"], longest)
+    except Exception:  # advice only: the report is complete without it
+        return []
+
+
+def _check_suggestions(items: list[dict], sentences: list[str]) -> list[dict]:
+    """Drop suggestions for unknown sentences, suggestions that change nothing, and a second
+    suggestion for the same sentence. Case and punctuation are ignored when comparing."""
+    not_used = {tuple(words(s)): s for s in sentences}
+    good = []
+    for item in items:
+        original, better = tuple(words(item["original"])), tuple(words(item["better"]))
+        if original not in not_used or not better or better == original:
+            continue
+        good.append({"original": not_used.pop(original), "better": item["better"].strip(),
+                     "why": item.get("why") or ""})
+    return good[:MAX_SUGGESTIONS]
 
 
 def _mistake_lines(conn, session_id: int, use_model: bool) -> list[str]:
@@ -54,13 +109,21 @@ def _mistake_lines(conn, session_id: int, use_model: bool) -> list[str]:
     return lines
 
 
-def _note_lines(notes: dict) -> list[str]:
+def _note_lines(notes: dict, suggestions: list[dict]) -> list[str]:
     lines = []
     if notes.get("style_notes"):
         lines += ["", "STYLE NOTES (your German was correct, not saved)"]
         for s in notes["style_notes"]:
             lines.append(f"  You said: {s['sentence']}")
             lines.append(f"  Note:     {s['note']}")
+            lines.append("")
+    if suggestions:
+        lines += ["", f"BESSER FORMULIERT ({LEVEL}) (advice, not saved)"]
+        for s in suggestions:
+            lines.append(f"  Sentence: {s['original']}")
+            lines.append(f"  Better:   {s['better']}")
+            if s["why"]:
+                lines.append(f"  Why:      {s['why']}")
             lines.append("")
     if notes.get("single_model"):
         lines += ["", f"({notes['single_model']} sentence(s) checked by one model only: "

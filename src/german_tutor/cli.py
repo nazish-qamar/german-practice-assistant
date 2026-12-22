@@ -118,7 +118,8 @@ def choose_io(use_audio: bool):
 
 def run_session(conn, listen, speak, topic: str, notify=None) -> tuple[int, dict]:
     """Run one conversation. Returns the session id and the notes for the report
-    (disputed entries, style notes, sentences checked by one model only). Notes are not saved.
+    (disputed entries, style notes, sentences checked by one model only, sentences for the
+    phrase suggestions). Notes are not saved.
     notify shows error messages (default: speak). Audio mode passes a print-only function,
     so that error text is never sent to the text-to-speech service."""
     notify = notify or speak
@@ -157,7 +158,7 @@ def run_session(conn, listen, speak, topic: str, notify=None) -> tuple[int, dict
 
         print("\nAnalysiere deine Sätze ...")
         unverified = 0
-        notes = {"disputed": [], "style_notes": [], "single_model": 0}
+        notes = {"disputed": [], "style_notes": [], "single_model": 0, "sentences": []}
         for sentence, future in pending:
             try:
                 result = future.result()
@@ -168,6 +169,8 @@ def run_session(conn, listen, speak, topic: str, notify=None) -> tuple[int, dict
             notes["disputed"] += [{**d, "sentence": sentence} for d in result["disputed"]]
             notes["style_notes"] += [{"note": n, "sentence": sentence} for n in result["style_notes"]]
             notes["single_model"] += result["single_model"]
+            has_mistake = result["kept"] or result["disputed"]
+            notes["sentences"].append((has_mistake and result["fixed"]) or sentence)
             for m in result["kept"]:
                 db.log_mistake(conn, session_id, m["category"], m["wrong"], m["correct"],
                                m.get("explanation", ""), sentence)

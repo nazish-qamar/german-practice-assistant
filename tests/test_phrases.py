@@ -1,0 +1,141 @@
+"""The report section BESSER FORMULIERT: more natural versions of the learner's sentences."""
+import pytest
+
+from german_tutor import cli, db, report
+
+TIRED = "Ich war müde, aber ich bin zur Arbeit gegangen."
+TIRED_BETTER = "Obwohl ich müde war, bin ich zur Arbeit gegangen."
+RAIN = "Es hat geregnet und wir sind zu Hause geblieben."
+RAIN_BETTER = "Wegen des Regens sind wir zu Hause geblieben."
+HEADING = f"BESSER FORMULIERT ({report.LEVEL})"
+
+
+def item(original, better, why="more natural"):
+    return {"original": original, "better": better, "why": why}
+
+
+def suggest(fake_glm, sentences, *items):
+    """Run suggest_phrases with a GLM that answers with these items."""
+    fake_glm.json = lambda system, user, model=None, effort=None: {"suggestions": list(items)}
+    return report.suggest_phrases(sentences)
+
+
+def build(fake_glm, sentences, reply, **other_notes):
+    """The report text of a session without mistakes. reply() is the GLM answer."""
+    fake_glm.json = lambda system, user, model=None, effort=None: reply()
+    conn = db.connect(":memory:")
+    session_id = db.start_session(conn)
+    return report.build_report(conn, session_id, notes={"sentences": sentences, **other_notes})
+
+
+# --- the section in the report ---
+
+def test_section_appears_between_style_notes_and_disputed(fake_glm):
+    disputed = {"sentence": "Ich mag das viel.", "wrong": "viel", "correct": "sehr", "model": "b"}
+    text = build(fake_glm, [TIRED], lambda: {"suggestions": [item(TIRED, TIRED_BETTER, "obwohl links both ideas")]},
+                 style_notes=[{"sentence": RAIN, "note": "fine"}], single_model=1, disputed=[disputed])
+    assert (f"  Sentence: {TIRED}\n  Better:   {TIRED_BETTER}\n"
+            "  Why:      obwohl links both ideas\n") in text
+    places = [text.index(part) for part in ("STYLE NOTES", HEADING, "one model only", "DISPUTED")]
+    assert places == sorted(places)
+
+
+def test_empty_result_omits_the_section(fake_glm):
+    text = build(fake_glm, [TIRED], lambda: {"suggestions": []})
+    assert len(fake_glm.json_calls) == 1
+    assert "BESSER FORMULIERT" not in text
+
+
+def test_failed_call_omits_the_section(fake_glm):
+    def broken():
+        raise RuntimeError("network down")
+
+    text = build(fake_glm, [TIRED], broken)
+    assert len(fake_glm.json_calls) == 1
+    assert "SESSION REPORT" in text
+    assert "BESSER FORMULIERT" not in text
+    assert "network down" not in text
+
+
+@pytest.mark.parametrize("reply", [{}, [], {"suggestions": None}, {"suggestions": ["text"]},
+                                   {"suggestions": [{"original": TIRED}]}])
+def test_malformed_reply_omits_the_section(fake_glm, reply):
+    assert "BESSER FORMULIERT" not in build(fake_glm, [TIRED], lambda: reply)
+
+
+def test_nothing_is_written_to_the_database(fake_glm, capsys):
+    fake_glm.json = lambda system, user, model=None, effort=None: {"suggestions": [item(TIRED, TIRED_BETTER)]}
+    conn = db.connect(":memory:")
+    session_id = db.start_session(conn)
+    before = list(conn.iterdump())
+    cli.after_session(conn, session_id, {"sentences": [TIRED]}, ask=lambda prompt: "n")
+    assert TIRED_BETTER in capsys.readouterr().out
+    assert list(conn.iterdump()) == before
+
+
+# --- checking the suggestions ---
+
+def test_identical_suggestion_is_dropped(fake_glm):
+    same = "ich war müde aber ich bin zur arbeit gegangen!"  # only case and punctuation differ
+    result = suggest(fake_glm, [TIRED, RAIN], item(TIRED, same), item(RAIN, RAIN_BETTER))
+    assert [s["original"] for s in result] == [RAIN]
+
+
+def test_unknown_original_is_dropped(fake_glm):
+    result = suggest(fake_glm, [TIRED], item("Das habe ich nie so gesagt.", "Erfunden."), item(TIRED, TIRED_BETTER))
+    assert [s["original"] for s in result] == [TIRED]
+
+
+def test_only_one_suggestion_per_sentence(fake_glm):
+    result = suggest(fake_glm, [TIRED], item(TIRED, TIRED_BETTER), item(TIRED, "Trotz Müdigkeit ging ich zur Arbeit."))
+    assert [s["better"] for s in result] == [TIRED_BETTER]
+
+
+def test_at_most_five_after_dropping_bad_ones(fake_glm):
+    sentences = [f"Das ist mein langer Satz {i}" for i in range(8)]
+    items = [item(s, f"Besser {s}") for s in sentences]
+    result = suggest(fake_glm, sentences, item("Unbekannt", "Besser"), *items)
+    assert [s["original"] for s in result] == sentences[:5]
+
+
+# --- which sentences are sent ---
+
+def test_short_sentences_are_not_sent(fake_glm):
+    suggest(fake_glm, ["Das ist sehr gut.", "Das ist wirklich sehr gut."])  # 4 and 5 words
+    assert fake_glm.json_calls[0][1] == "Das ist wirklich sehr gut."
+
+
+def test_no_call_without_a_long_sentence(fake_glm):
+    assert suggest(fake_glm, ["Ja, gern."]) == []
+    assert fake_glm.json_calls == []
+
+
+def test_only_the_ten_longest_are_sent_once_each(fake_glm):
+    sentences = [" ".join(["wort"] * n) for n in range(5, 17)]  # 5 to 16 words
+    suggest(fake_glm, sentences + sentences)
+    sent = fake_glm.json_calls[0][1].split("\n")
+    assert [len(s.split()) for s in sent] == list(range(16, 6, -1))
+
+
+def test_default_model_and_level_are_used(fake_glm):
+    suggest(fake_glm, [TIRED])
+    system, _user, model, effort = fake_glm.json_calls[0]
+    assert (model, effort) == (None, None)  # None means: default chat model, ZAI_EFFORT
+    assert f"level {report.LEVEL}" in system
+
+
+def test_session_collects_corrected_or_original_sentences(fake_glm, monkeypatch):
+    mistake = {"wrong": "der", "correct": "dem", "category": "artikel_genus"}
+
+    def tag(sentence):
+        if sentence == "Satz kaputt.":
+            raise RuntimeError("model A failed")
+        return {"fixed": f"FIXED {sentence}", "unverified": [], "style_notes": [], "single_model": False,
+                "kept": [mistake] if "logged" in sentence else [],
+                "disputed": [{**mistake, "model": "b"}] if "disputed" in sentence else []}
+
+    monkeypatch.setattr(cli.tagger, "tag", tag)
+    fake_glm.chat = lambda messages: "Hallo!"
+    inputs = iter(["Satz logged. Satz disputed. Satz richtig. Satz kaputt.", "/ende"])
+    _, notes = cli.run_session(db.connect(":memory:"), lambda: next(inputs), lambda text: None, "Alltag")
+    assert notes["sentences"] == ["FIXED Satz logged.", "FIXED Satz disputed.", "Satz richtig."]

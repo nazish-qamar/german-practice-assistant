@@ -66,6 +66,12 @@ The report also shows, without saving them:
   you are asked `Welche speichern? (Nummern wie 1,3 / alle / Enter für keine)`. The ones
   you choose are saved with the category of the model that found them.
 - **Style notes**: your sentence was correct but could sound more natural or formal.
+- **Besser formuliert (B2)**: up to 5 of your sentences with a more natural version at your
+  `GERMAN_LEVEL` and a short reason. One extra model call gets your 10 longest sentences
+  (at least 5 words each). A sentence with a mistake is sent in its corrected version, so the
+  line `Sentence:` can differ from what you said. This is advice: code checks that the
+  suggestion belongs to one of your sentences and changes something, but nobody checks its
+  grammar or meaning. If there is nothing to suggest or the call fails, the section is missing.
 
 If model B fails, model A is used alone and the report says so. If model A fails, the
 sentence is not analysed. Punctuation and capitalisation are never counted as mistakes.
