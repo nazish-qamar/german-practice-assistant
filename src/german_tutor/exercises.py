@@ -1,29 +1,34 @@
 """Written exercises built from your own mistakes, with grading that updates the checklist.
 
-Flow: for the top open problems on the checklist, GLM writes new exercises that test the
-same rule. Every exercise is double-checked: GLM solves it WITHOUT seeing the reference
-answer, and the exercise is dropped if the two answers disagree. You type answers. An exact
-match with the reference is correct without asking a model; otherwise GLM judges, because
-German often has several valid answers. Each graded answer updates the streak (see db.py).
+Flow: for the top open problems on the checklist, GLM writes new exercises. Each one tests the
+same rule as one of your logged mistakes ("based_on"), at your level. Every exercise is
+double-checked: GLM solves it WITHOUT seeing the reference answer, and the exercise is
+dropped if the two answers disagree. You type answers. An exact match with the reference is
+correct without asking a model; otherwise GLM judges, because German often has several valid
+answers. Each graded answer updates the streak (see db.py).
 
 Before the self-check, plain code drops candidates that break the exercise rules (see _valid):
 a fill_in needs exactly one blank, no brackets in the prompt, a short answer that is not in
-the hint; a correct_the_sentence must differ from its answer in one single place.
+the hint; a correct_the_sentence must differ from its answer in one single place. Sentences too
+short for the level and exercises without a valid "based_on" are dropped too.
 """
 import difflib
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 
 from german_tutor import db, glm
 
 LEVEL = os.environ.get("GERMAN_LEVEL", "B2")   # CEFR level: A1, A2, B1, B2, C1
 EXERCISES_PER_CATEGORY = 3
-EXTRA_CANDIDATES = 2                            # spare exercises, in case some fail the self-check
+EXTRA_CANDIDATES = 4                            # spare exercises, in case some are dropped
+SELF_CHECK_THREADS = 2                          # self-checks running at the same time
 MAX_CATEGORIES = 3                              # how many open problems per practice round
 QUIT_COMMANDS = {"/ende", "/end", "q"}
 MAX_ANSWER_WORDS = 3                            # fill_in: one word or a short fixed phrase
 MAX_CHANGED_WORDS = 3                           # correct_the_sentence: size of the one change
 MAX_CHANGED_WORDS_WORD_ORDER = 5                # ... for wortstellung, where words move
+MIN_WORDS = {"A1": 3, "A2": 5, "B1": 6, "B2": 9, "C1": 10}  # shortest sentence per level (a blank is one word)
 BLANK = re.compile(r"_{3,}")                    # a blank is three or more underscores
 
 CATEGORY_HELP = {
@@ -40,17 +45,40 @@ CATEGORY_HELP = {
     "sonstiges": "other grammar",
 }
 
-GENERATE_SYSTEM = f"""You write short written German exercises for one learner at level {LEVEL}.
+# What to practise from B1 upwards, where it fits the learner's own mistake.
+CATEGORY_FOCUS = {
+    "dativ_akkusativ": "Wechselpräpositionen, Verben mit Dativ",
+    "artikel_genus": "Genitiv, n-Deklination",
+    "verbkonjugation": "Konjunktiv II, Passiv, Präteritum of irregular verbs, Partizipien",
+    "wortstellung": "Nebensätze, Relativsätze, Infinitivgruppen",
+    "präposition": "verbs, adjectives and nouns with a fixed preposition (abhängig von, Interesse an), "
+                   "Genitiv prepositions (wegen, trotz, während), da-/wo- words (darauf, worüber)",
+    "adjektivendung": "endings after Possessivartikel, endings in the Genitiv, Partizipialattribute",
+    "plural": "Dativ plural with -n, plurals with umlaut, foreign words (Themen, Praktika)",
+    "perfekt_partizip": "separable and inseparable verbs, verbs in -ieren, sein with movement or change "
+                        "of state, Plusquamperfekt, Perfekt with modal verbs",
+    "wortwahl": "als/wenn/wann, Präpositionalverben, Nomen-Verb-Verbindungen",
+    "rechtschreibung": "das/dass, seit/seid, ss/ß, compound nouns (never capitalisation)",
+    "sonstiges": "um ... zu / zu / damit, reflexive verbs, nicht/kein, je ... desto, sowohl ... als auch",
+}
+
+GENERATE_SYSTEM = f"""You write German exercises for one learner at level {LEVEL}.
 All exercises must practise exactly ONE grammar category, given by the user. Test only that
 rule and do not mix in other grammar points. Use everyday vocabulary (daily life, work,
 driving). Do not copy the learner's own sentences: write new ones that test the same rule.
+
+The user message has a numbered list of the learner's own mistakes. Each exercise must test the
+SAME specific rule as one of them, in a new sentence. Example: for "wann -> wenn", practise
+wenn/wann/als, not another pair of words such as wissen/kennen.
+"based_on" is the number of that mistake.
 
 Exercise types (mix them):
 - fill_in: a German sentence with exactly one blank written as _____ . The answer is only the
   missing word(s): one word or a short fixed phrase of at most 3 words.
 - correct_the_sentence: a German sentence with exactly one mistake of this category, and no
   other mistake of any kind (no spelling, capitalisation, punctuation or grammar mistakes).
-  The mistake covers at most 3 words (at most 5 for wortstellung).
+  The mistake covers at most 3 words (at most 5 for wortstellung: keep the misplaced word
+  close to its correct position).
   The answer is the same sentence with only that one mistake fixed. Every other word stays exactly the same.
 
 Strict rules:
@@ -61,7 +89,7 @@ Strict rules:
 - Apart from the blank or the one planted mistake, the sentence must be natural, correct German.
 
 Reply with JSON only:
-{{"exercises": [{{"type": "fill_in", "prompt": "...", "answer": "...", "hint": "..."}}]}}"""
+{{"exercises": [{{"type": "fill_in", "prompt": "...", "answer": "...", "hint": "...", "based_on": 1}}]}}"""
 
 SOLVE_SYSTEM = """You solve one German exercise.
 For fill_in, answer with only the missing word(s).
@@ -118,11 +146,16 @@ def _one_change(wrong: str, answer: str, category: str) -> bool:
     return max(i2 - i1, j2 - j1) <= MAX_CHANGED_WORDS
 
 
-def _valid(ex: dict, category: str) -> bool:
+def _valid(ex: dict, category: str, mistakes: int) -> bool:
+    """mistakes: how many of the learner's mistakes were in the prompt (numbered from 1)."""
     if not (isinstance(ex.get("prompt"), str) and isinstance(ex.get("answer"), str)):
         return False
     if not ex["prompt"].strip() or not ex["answer"].strip():
         return False
+    if str(ex.get("based_on")) not in [str(n) for n in range(1, mistakes + 1)]:
+        return False                                  # not linked to one of your mistakes
+    if len(_words(ex["prompt"])) < MIN_WORDS.get(LEVEL, MIN_WORDS["B2"]):
+        return False                                  # too short for the level
     ex.setdefault("hint", "")
     ex["type"] = ex.get("type") if ex.get("type") in ("fill_in", "correct_the_sentence") else "fill_in"
     if ex["type"] == "fill_in":
@@ -143,30 +176,57 @@ def _valid(ex: dict, category: str) -> bool:
 
 
 def _self_check(ex: dict) -> bool:
-    """GLM solves the exercise without seeing the reference. Disagreement = unreliable exercise."""
-    result = glm.ask_json(SOLVE_SYSTEM, f"Exercise type: {ex['type']}\nExercise: {ex['prompt']}")
+    """GLM solves the exercise without seeing the reference. Disagreement = unreliable exercise.
+    If the check itself fails, the exercise is not used either."""
+    try:
+        result = glm.ask_json(SOLVE_SYSTEM, f"Exercise type: {ex['type']}\nExercise: {ex['prompt']}")
+    except Exception:
+        return False
     return norm(str(result.get("answer", ""))) == norm(ex["answer"])
+
+
+def _reliable(candidates: list[dict]) -> list[dict]:
+    """Self-check the candidates in order, two at a time, until EXERCISES_PER_CATEGORY passed.
+    Never starts more checks than exercises still needed, so no paid call is wasted."""
+    passed = []
+    with ThreadPoolExecutor(max_workers=SELF_CHECK_THREADS) as pool:
+        while candidates and len(passed) < EXERCISES_PER_CATEGORY:
+            size = min(SELF_CHECK_THREADS, EXERCISES_PER_CATEGORY - len(passed))
+            batch, candidates = candidates[:size], candidates[size:]
+            results = pool.map(_self_check, batch)    # results come back in the order of batch
+            passed += [ex for ex, ok in zip(batch, results) if ok]
+    return passed
+
+
+def _level_rules(category: str) -> str:
+    """Extra prompt rules from B1 upwards. A1 and A2 may get simple drills."""
+    if LEVEL in ("A1", "A2"):
+        return ""
+    return f"""
+Rules for level {LEVEL}:
+- Focus for this category: {CATEGORY_FOCUS.get(category, '')}.
+  The learner's mistake decides the rule. Use the focus only where it fits that rule.
+- If a mistake is a basic slip (an A1/A2 rule), use a {LEVEL} application of the same rule: a longer
+  sentence with a subordinate clause or the perfect tense, not a bare drill.
+- Sentences typically have 10 to 20 words, and never fewer than {MIN_WORDS.get(LEVEL, MIN_WORDS["B2"])}.
+  Topics are everyday life of an adult, not childish.
+- Never write A1-style drills. Two bad examples:
+  "Mein Bruder arbeiten in einer Werkstatt."
+  "Ich ___ jeden Morgen um sechs Uhr auf."
+"""
 
 
 def generate(conn, category: str) -> list[dict]:
     own = db.examples_for(conn, category, limit=5)
-    own_text = "\n".join(f"- {r['wrong']} -> {r['correct']}" for r in own) or "- (none)"
+    own_text = "\n".join(f"{n}. {r['wrong'] or '(missing word)'} -> {r['correct'] or '(delete)'}"
+                         + (f" ({r['explanation']})" if r["explanation"] else "")
+                         for n, r in enumerate(own, 1))
     user = (f"Category: {category} ({CATEGORY_HELP.get(category, '')})\n"
             f"Number of exercises: {EXERCISES_PER_CATEGORY + EXTRA_CANDIDATES}\n"
-            f"The learner's own recent mistakes in this category:\n{own_text}")
+            f"The learner's own recent mistakes in this category:\n{own_text}\n"
+            f"{_level_rules(category)}")
     data = glm.ask_json(GENERATE_SYSTEM, user, temperature=0.7)
-    reliable = []
-    for ex in data.get("exercises", []):
-        if not _valid(ex, category):
-            continue
-        try:
-            if _self_check(ex):
-                reliable.append(ex)
-        except Exception:
-            continue                                  # could not verify it, so do not use it
-        if len(reliable) == EXERCISES_PER_CATEGORY:
-            break
-    return reliable
+    return _reliable([ex for ex in data.get("exercises", []) if _valid(ex, category, len(own))])
 
 
 def grade(exercise: dict, answer: str, category: str) -> tuple[bool, str]:

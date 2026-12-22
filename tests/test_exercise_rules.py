@@ -5,12 +5,18 @@ import pytest
 from german_tutor import db, exercises
 
 
+@pytest.fixture(autouse=True)
+def level_a1(monkeypatch):
+    """The sentences in this file are short on purpose. test_exercise_level.py tests B2."""
+    monkeypatch.setattr(exercises, "LEVEL", "A1")
+
+
 def fill_in(prompt, answer, hint="the rule in general terms"):
-    return {"type": "fill_in", "prompt": prompt, "answer": answer, "hint": hint}
+    return {"type": "fill_in", "prompt": prompt, "answer": answer, "hint": hint, "based_on": 1}
 
 
 def correct(prompt, answer):
-    return {"type": "correct_the_sentence", "prompt": prompt, "answer": answer, "hint": ""}
+    return {"type": "correct_the_sentence", "prompt": prompt, "answer": answer, "hint": "", "based_on": 1}
 
 
 @pytest.fixture
@@ -28,7 +34,9 @@ def make(fake_glm):
             raise AssertionError("the judge must not be called here")
 
         fake_glm.json = json
-        return exercises.generate(db.connect(":memory:"), category)
+        conn = db.connect(":memory:")
+        db.log_mistake(conn, db.start_session(conn), category, "a", "b")
+        return exercises.generate(conn, category)
     return run
 
 

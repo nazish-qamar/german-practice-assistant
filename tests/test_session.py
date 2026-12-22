@@ -1,5 +1,5 @@
 """Test of a whole session (chat -> tagging -> database -> report -> exercises), with the fake GLM."""
-from german_tutor import cli, db
+from german_tutor import cli, db, exercises
 
 
 def scripted_chat(fake_glm):
@@ -19,13 +19,14 @@ def scripted_json(system, user, model=None, effort=None):
                 {"wrong": "Arbeit", "correct": "Büro", "category": "wortwahl", "explanation": "invented"}]}
         return {"corrected_sentence": user, "mistakes": []}
     if system.startswith("You write"):
-        return {"exercises": [{"type": "fill_in", "prompt": "mit ___ Auto", "answer": "dem", "hint": ""}] * 5}
+        return {"exercises": [{"type": "fill_in", "prompt": "mit ___ Auto", "answer": "dem", "hint": "", "based_on": 1}] * 5}
     if system.startswith("You solve"):
         return {"answer": "dem"}
     return {"correct": True, "feedback": ""}
 
 
-def test_full_session(fake_glm):
+def test_full_session(fake_glm, monkeypatch):
+    monkeypatch.setattr(exercises, "LEVEL", "A1")   # the exercise sentence above is short
     fake_glm.chat = scripted_chat(fake_glm)
     fake_glm.json = scripted_json
     fake_glm.text = lambda system, user: "Focus on articles."

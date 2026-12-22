@@ -80,8 +80,16 @@ sentence is not analysed. Punctuation and capitalisation are never counted as mi
 
 ## How exercises are checked
 
-Every exercise practises one rule. Before you see it, plain code drops a candidate that:
+Every exercise tests the same rule as one of your own logged mistakes, in a new sentence.
+From level B1 up (`GERMAN_LEVEL`), the model is also told to avoid beginner drills, to write
+longer sentences on adult topics, and to use a focus for each category (for example
+als/wenn/wann for `wortwahl`) where it fits your mistake.
 
+Before you see an exercise, plain code drops a candidate that:
+
+- does not name one of your mistakes as its source (`based_on`). This shows only which mistake
+  the model had in mind, not that the exercise really tests it.
+- is too short for your level: fewer than 3 (A1), 5 (A2), 6 (B1), 9 (B2) or 10 (C1) words.
 - **fill_in:** has no blank or more than one blank (`___`), has brackets in the sentence
   (where answers used to leak, e.g. `(zu + dem)`), has an answer longer than 3 words, or
   gives the answer away in the hint.
@@ -89,8 +97,9 @@ Every exercise practises one rule. Before you see it, plain code drops a candida
   3 words (5 for word order). So a sentence with an extra spelling, capitalisation or comma
   mistake is dropped. A missing full stop at the end does not count.
 
-Then a model solves each remaining exercise without seeing the answer. If it disagrees,
-the exercise is dropped too. If fewer than 3 exercises survive, you get only those.
+Then a model solves the remaining exercises, two at a time, without seeing the answers, until
+3 have passed. If it disagrees with an answer, that exercise is dropped too. If fewer than 3
+exercises survive, you get only those.
 
 When grading, capitalisation and the full stop at the end never decide whether you were
 right. Small typos unrelated to the practised rule also count as correct.

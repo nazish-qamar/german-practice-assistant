@@ -4,6 +4,12 @@ import pytest
 from german_tutor import db, exercises, report
 
 
+@pytest.fixture(autouse=True)
+def level_a1(monkeypatch):
+    """The sentences in this file are short on purpose. test_exercise_level.py tests B2."""
+    monkeypatch.setattr(exercises, "LEVEL", "A1")
+
+
 def answer_for(prompt: str) -> str:
     return "dem" if "dativ_akkusativ:" in prompt else "auf"
 
@@ -12,12 +18,12 @@ def scripted_json(system, user, model=None, effort=None):
     if system.startswith("You write"):
         cat = "dativ_akkusativ" if "Category: dativ_akkusativ" in user else "präposition"
         good = lambda n: {"type": "fill_in", "prompt": f"{cat}: Ich fahre mit ___ Bus. #{n}",
-                          "answer": answer_for(f"{cat}:"), "hint": "rule"}
+                          "answer": answer_for(f"{cat}:"), "hint": "rule", "based_on": 1}
         return {"exercises": [
             good(0), good(1),
             {**good(2), "prompt": f"{cat}: BAD ___ #{2}"},                      # solver will disagree
-            {"type": "fill_in", "prompt": "", "answer": "x"},                      # invalid: empty prompt
-            {"type": "fill_in", "prompt": "No blank here", "answer": "x"},         # invalid: no blank
+            {"type": "fill_in", "prompt": "", "answer": "x", "based_on": 1},                      # invalid: empty prompt
+            {"type": "fill_in", "prompt": "No blank here", "answer": "x", "based_on": 1},         # invalid: no blank
             good(3), good(4),
         ]}
     if system.startswith("You solve"):
